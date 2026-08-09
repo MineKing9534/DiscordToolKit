@@ -68,8 +68,22 @@ inline fun <T> MenuConfig<*, *>.setup(block: () -> T): T {
         callsInPlace(block, InvocationKind.AT_MOST_ONCE)
     }
 
-    val value = if (menu.setup.size <= configState.currentSetup) block().also { menu.setup += it }
-    else menu.setup[configState.currentSetup] as T
+    val index = configState.currentSetup
+    val ownerSetup = menu.setup
+    val targetSetup = configState.menu.setup
+
+    val value = when {
+        index < targetSetup.size -> targetSetup[index]
+        index != targetSetup.size -> error("Setup blocks must be invoked in a stable order")
+
+        index < ownerSetup.size -> ownerSetup[index].also { targetSetup += it }
+        index != ownerSetup.size -> error("Parent setup blocks must be invoked in a stable order")
+
+        else -> block().also {
+            ownerSetup += it
+            if (targetSetup !== ownerSetup) targetSetup += it
+        }
+    } as T
 
     configState.currentSetup++
 
