@@ -251,6 +251,8 @@ class ComponentFinderResult(val handler: ComponentHandler<*, *>) : RuntimeExcept
     override fun fillInStackTrace() = this //This should decrease performance loss when creating the exception
 }
 
-private fun <T: Menu<*, *, *>> MenuConfig<*, *>.getNextSubmenu(name: String): T = setup<T> {
-    error("Tried to register a submenu while executing the parent menu config. This should never happen, please report this to the developers")
+@Suppress("UNCHECKED_CAST")
+private fun <T : Menu<*, *, *>> MenuConfig<*, *>.getNextSubmenu(name: String): T = setup {
+    menu.manager.menus[name] as? T
+        ?: error("Unable to resolve already registered submenu '$name' while executing the parent menu config")
 }
