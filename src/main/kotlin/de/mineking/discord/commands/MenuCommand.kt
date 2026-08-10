@@ -147,6 +147,9 @@ fun <L : LocalizationFile?> localizedMenuCommand(
     slashCommand(name, description, localization) {
         builder.defaultMemberPermission?.let(this::defaultMemberPermission)
 
+        interactionContextTypes(builder.contexts)
+        integrationTypes(builder.types)
+
         if (!builder.inheritConditions) ignoreParentConditions()
 
         builder.options.forEach { option<Any?>(it) }
