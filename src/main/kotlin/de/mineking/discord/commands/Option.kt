@@ -2,7 +2,6 @@ package de.mineking.discord.commands
 
 import de.mineking.discord.localization.DEFAULT_LABEL
 import de.mineking.discord.localization.LocalizationFile
-import de.mineking.discord.localization.shouldLocalize
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -23,9 +22,10 @@ typealias JDAChoice = net.dv8tion.jda.api.interactions.commands.Command.Choice
 data class Choice(
     val label: CharSequence,
     val value: Any,
+    val localization: LocalizationFile?,
 ) {
     fun build(manager: CommandManager, command: SlashCommandImpl, option: OptionInfo, type: OptionType): JDAChoice {
-        val localization = manager.localization?.getChoiceLabel(option.effectiveLocalization(command), command, option, this)
+        val localization = manager.localization?.getChoiceLabel(localization ?: option.effectiveLocalization(command), command, option, this)
 
         val label = localization?.default ?: label.toString()
         val result = when (type) {
@@ -40,7 +40,7 @@ data class Choice(
     }
 }
 
-fun choice(value: Any, label: CharSequence = DEFAULT_LABEL) = Choice(label, value)
+fun choice(value: Any, label: CharSequence = DEFAULT_LABEL, localization: LocalizationFile? = null) = Choice(label, value, localization)
 
 typealias OptionConfigurator = OptionData.() -> Unit
 
