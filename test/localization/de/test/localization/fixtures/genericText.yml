@@ -1,0 +1,22 @@
+group:
+  description: 'Details: {details}'
+  echo: 'Wert: {value}'
+  number: '{value, number}'
+listSize: '{values.size}'
+nullableNumber: '{value, number}'
+nullableSelect: '**HeXO-Profil:** {value, select, null {*Nicht verbunden*} other {{value}}}'
+nullableMixed: '{value, select, null {Fehlt} other {{value, number}}} / {value, number} / {localizationSelect0}'
+nullableDate: '{value, select, null {Fehlt} other {Vorhanden}} / {value, date,yyyy-MM-dd}'
+nullableNested: >-
+  '{value, select}' {value, select,
+    null {Fehlt {details.nullableLabel, select, null {ohne Label} other {{details.nullableLabel}}}}
+    other {{value, plural, one {# Eintrag} other {# Einträge}}}
+  } / {value, select, null {erneut fehlend} other {erneut vorhanden}}
+multi:
+  description: 'Other: {details.secondLabel}'
+named:
+  description: 'Label: {details.label} {details.nullableLabel}'
+  selected: '{details.nullableLabel, select, null {Fehlt} other {{details.nullableLabel}}}'
+boxed:
+  description: 'Box: {details.label} {details.nullableLabel}'
+  selected: '{details.nullableLabel, select, null {Fehlt} other {{details.nullableLabel}}}'

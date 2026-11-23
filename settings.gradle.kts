@@ -1,15 +1,19 @@
 pluginManagement {
-    repositories {
-        gradlePluginPortal()
-
-        mavenLocal()
-        maven("https://maven.mineking.dev/snapshots")
+    includeBuild("gradle-plugin") {
+        name = "discord-toolkit-gradle-plugin"
     }
 }
 
 plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
-
 rootProject.name = "DiscordToolKit"
-include("examples")
+
+include(":core")
+include(":extensions")
+
+include(":localization")
+include(":localization:processor")
+include(":compiler-plugin")
+
+include(":test")

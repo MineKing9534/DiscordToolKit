@@ -1,0 +1,6 @@
+incrementLabel: "+"
+decrementLabel: "-"
+
+modalOpenLabel: "="
+modalTitle: "Set Value"
+modalFieldLabel: "Value"
