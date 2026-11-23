@@ -1,0 +1,169 @@
+package de.mineking.discord.test.menu.modal
+
+import de.mineking.discord.menu.RememberKey
+import de.mineking.discord.menu.action
+import de.mineking.discord.menu.components.stringSelect
+import de.mineking.discord.menu.components.text
+import de.mineking.discord.menu.components.value
+import de.mineking.discord.menu.key
+import de.mineking.discord.menu.modal.components.label
+import de.mineking.discord.menu.modal.components.textInput
+import de.mineking.discord.menu.modal.modalValue
+import de.mineking.discord.menu.remember
+import de.mineking.discord.menu.renderOnly
+import de.mineking.discord.menu.runtime.InvalidMenuState
+import de.mineking.discord.menu.runtime.MenuExecutionException
+import de.mineking.discord.menu.runtime.MenuPhase
+import de.mineking.discord.menu.runtime.MenuResult
+import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.state
+import de.mineking.discord.test.menu.modalEvent
+import de.mineking.discord.test.menu.testMenuContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import net.dv8tion.jda.api.components.attribute.ICustomId
+import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent
+import net.dv8tion.jda.api.modals.Modal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+
+class ModalInteractionTest {
+
+    private data class ModalAndErrorInput(val target: Int, val unused: Any = Any())
+
+    @Test
+    fun `standalone modal input and state survive restart without a host message`() = runTest {
+        val submitted = mutableListOf<String>()
+        var initializations = 0
+        fun MenuRuntime.definition() = registerModalMenu<ModalAndErrorInput>("rename") {
+            val target by state(
+                "target",
+                fromInput {
+                    initializations++
+                    input.target
+                },
+            )
+            title("Rename")
+            val name = modalValue<String>("name")
+            label("Name") { textInput(action = name.bind(), maxLength = 30) }
+            onSubmit { submitted += "$target:${name.value()}" }
+        }
+        val runtime = MenuRuntime()
+        val first = runtime.definition()
+        val rendered = runtime.create(first, ModalAndErrorInput(42, ByteArray(10_000)), testMenuContext())
+        assertTrue(rendered.id.length <= 100)
+        assertEquals("Rename", rendered.title)
+        val nameId = rendered.componentTree.findAll(ICustomId::class.java).single().customId!!
+        val restarted = MenuRuntime()
+        restarted.definition()
+        assertEquals(
+            MenuResult.Unchanged,
+            restarted.handleModal(rendered.id, testMenuContext(rendered.modalEvent(mapOf(nameId to "New name")))),
+        )
+        assertEquals(listOf("42:New name"), submitted)
+        assertEquals(1, initializations)
+    }
+
+    @Test
+    fun `all handlers run in declaration order after complete reconstruction and cleanup`() = runTest {
+        val events = mutableListOf<String>()
+        var fetches = 0
+        val runtime = MenuRuntime()
+        val dataKey = RememberKey<String>()
+        val form = runtime.registerModalMenu("pipeline") {
+            var count by state("count", 0)
+            title("Pipeline")
+            remember(dataKey) {
+                fetches++
+                "loaded"
+            }
+            val first = modalValue<String>("first")
+            label("First") { textInput(action = first.bind()) }
+            try {
+                onSubmit {
+                    count++
+                    val data = rememberedValue(dataKey)
+                    events += "first:${first.value()}:$count:$data"
+                }
+                if (phase == MenuPhase.Handle) events += "after-first"
+                val second = modalValue<String>("second")
+                label("Second") { textInput(action = second.bind()) }
+                onSubmit {
+                    val data = rememberedValue(dataKey)
+                    events += "second:${second.value()}:$count:$data"
+                }
+            } finally {
+                if (phase == MenuPhase.Handle) {
+                    delay(1.milliseconds)
+                    events += "cleanup"
+                }
+            }
+        }
+        val rendered = runtime.create(form, testMenuContext())
+        val ids = rendered.componentTree.findAll(ICustomId::class.java).map { it.customId!! }
+        val context = testMenuContext(rendered.modalEvent(mapOf(ids[0] to "A", ids[1] to "B")))
+        assertEquals(MenuResult.Unchanged, runtime.handleModal(rendered.id, context))
+        assertEquals(listOf("after-first", "cleanup", "first:A:1:loaded", "second:B:1:loaded"), events)
+        assertEquals(2, fetches)
+    }
+
+    @Test
+    fun `all field decoding finishes before any assignment or submission callback`() = runTest {
+        var calls = 0
+        val runtime = MenuRuntime()
+        val menu = runtime.registerModalMenu("eager-input-validation") {
+            title("Form")
+            val first = action<ModalInteractionEvent, String>("first") { calls++ }
+            val choices = modalValue<List<String>>()
+            renderOnly {
+                label("First") { textInput(first) }
+                label("Choices") { stringSelect(choices.bind()) { option("one", "One") } }
+            }
+            onSubmit { calls++ }
+        }
+        val frame = runtime.create(menu, testMenuContext())
+        val ids = frame.modalValueInputIds()
+        val failure = assertFailsWith<MenuExecutionException> {
+            runtime.handleModal(frame.id, testMenuContext(frame.modalEvent(mapOf(ids[0] to "Alice", ids[1] to "wrong native input type"))))
+        }
+        assertIs<IllegalStateException>(failure.cause)
+        assertEquals(0, calls)
+        assertFailsWith<InvalidMenuState> {
+            runtime.handleModal(frame.id, testMenuContext(frame.modalEvent(mapOf(ids[0] to "Alice"))))
+        }
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `field actions compose captured and mapped input before submission handlers`() = runTest {
+        var pair: Pair<Int, String>? = null
+        var number = 0
+        val runtime = MenuRuntime()
+        val menu = runtime.registerModalMenu("composed-fields") {
+            title("Form")
+            val destination = modalValue<Int>()
+            val numeric = destination.bind().map<String> { it.toInt() }
+            val parent = action<ModalInteractionEvent, Pair<Int, String>>("capture") { pair = it }
+            val captured = parent.bindPartial(7) { key: Int, text: String -> key to text }
+            renderOnly {
+                label("Text") { textInput(captured) }
+                label("Number") { textInput(numeric) }
+            }
+            onSubmit {
+                assertEquals(7 to "hello", pair)
+                assertTrue(destination.isPresent())
+                number = destination.value()
+            }
+        }
+        val frame = runtime.create(menu, testMenuContext())
+        val ids = frame.modalValueInputIds()
+        runtime.handleModal(frame.id, testMenuContext(frame.modalEvent(mapOf(ids[0] to "hello", ids[1] to "42"))))
+        assertEquals(42, number)
+    }
+
+    private fun Modal.modalValueInputIds(): List<String> = componentTree.findAll(ICustomId::class.java).mapNotNull { it.customId }
+}

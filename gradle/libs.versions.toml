@@ -1,27 +1,42 @@
 [versions]
-kotlin = "2.3.10"
-kotlin-serialization = "1.9.0"
-kotlin-coroutines = "1.10.2"
-
-dtk-localization = "1.1.0"
-jda = "6.4.1"
-emoji = "2.3.0"
-
-logging = "2.0.11"
-logback = "1.5.19"
+jvm = "21"
+kotlin = "2.4.21"
+coroutines = "1.11.0"
+serialization = "1.11.0"
+junit = "6.1.1"
+detekt = "2.0.0-alpha.6"
+ksp = "2.3.14"
+kotlinpoet = "2.3.0"
 
 [libraries]
-kotlin-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlin-coroutines" }
-kotlin-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlin-serialization" }
+detekt-gradle-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+ksp-gradle-plugin = { module = "com.google.devtools.ksp:symbol-processing-gradle-plugin", version.ref = "ksp" }
+testlogger-gradle-plugin = { module = "com.adarshr.test-logger:com.adarshr.test-logger.gradle.plugin", version = "4.0.0" }
 
-jda = { module = "net.dv8tion:JDA", version.ref = "jda" }
-emoji = { module = "org.kodein.emoji:emoji-kt", version.ref = "emoji" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
+kotlinx-serialization-cbor = { module = "org.jetbrains.kotlinx:kotlinx-serialization-cbor", version.ref = "serialization" }
 
-logging = { module = "io.github.microutils:kotlin-logging-jvm", version.ref = "logging" }
-logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+snakeyaml-engine = { module = "org.snakeyaml:snakeyaml-engine", version = "2.10" }
+icu4j = { module = "com.ibm.icu:icu4j", version = "78.3" }
+jda = { module = "net.dv8tion:JDA", version = "6.5.0" }
+trove4j = { module = "net.sf.trove4j:core", version = "3.1.0" }
+
+kotlinpoet = { module = "com.squareup:kotlinpoet-jvm", version.ref = "kotlinpoet" }
+kotlinpoet-ksp = { module = "com.squareup:kotlinpoet-ksp", version.ref = "kotlinpoet" }
+ksp-api = { module = "com.google.devtools.ksp:symbol-processing-api", version.ref = "ksp" }
+detekt-ktlint = { module = "dev.detekt:detekt-rules-ktlint-wrapper", version.ref = "detekt" }
+
+logback = { module = "ch.qos.logback:logback-classic", version = "1.6.1" }
+kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version = "8.0.6" }
+
+kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
+kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
+junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit" }
 
 [plugins]
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-
-dtk-localization = { id = "de.mineking.discord.localization", version.ref = "dtk-localization" }
+buildconfig = { id = "com.github.gmazzo.buildconfig", version = "6.0.10" }

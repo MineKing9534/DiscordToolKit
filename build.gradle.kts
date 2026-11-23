@@ -1,72 +1,56 @@
-plugins {
-    alias(libs.plugins.kotlin.jvm)
-    alias(libs.plugins.kotlin.serialization)
-
-    id("maven-publish")
-}
-
-val jvmVersion = 21
-val release = System.getenv("RELEASE") == "true"
+import de.mineking.discord.build.pathArtifactId
 
 allprojects {
-    group = "de.mineking"
-    version = "1.6.1"
-
     apply(plugin = "kotlin")
+    apply(plugin = "detekt")
+    apply(plugin = "testlogger")
 
     repositories {
         mavenCentral()
-        mavenLocal()
-        maven("https://jitpack.io")
     }
-}
 
-dependencies {
-    implementation(libs.jda)
-    compileOnly(libs.emoji)
-
-    compileOnly(kotlin("reflect"))
-    implementation(libs.kotlin.serialization)
-    implementation(libs.kotlin.coroutines)
-
-    implementation(libs.logging)
-}
-
-publishing {
-    repositories {
-        maven {
-            url = uri("https://maven.mineking.dev/" + (if (release) "releases" else "snapshots"))
-            credentials {
-                username = System.getenv("MAVEN_USERNAME")
-                password = System.getenv("MAVEN_SECRET")
+    // Register every workspace path before any consumer can resolve its dependencies.
+    val libraryGroup = group.toString()
+    configurations.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            rootProject.subprojects.forEach { libraryProject ->
+                substitute(module("$libraryGroup:${libraryProject.pathArtifactId()}"))
+                    .using(project(libraryProject.path))
             }
         }
     }
-
-    publications {
-        register<MavenPublication>("maven") {
-            from(components["java"])
-
-            groupId = "de.mineking"
-            artifactId = "DiscordToolKit"
-            version = if (release) "${ project.version }" else System.getenv("BRANCH")
-        }
-    }
 }
 
-tasks.test {
-    useJUnitPlatform()
+tasks.named("check") {
+    dependsOn(subprojects.map { "${it.path}:check" })
+    dependsOn(gradle.includedBuild("discord-toolkit-gradle-plugin").task(":check"))
 }
 
-kotlin {
-    jvmToolchain(jvmVersion)
-    compilerOptions.freeCompilerArgs.add("-Xcontext-parameters")
+tasks.register("publishAllToMavenCentral") {
+    group = "publishing"
+    description = "Uploads the five libraries and included Gradle plugin to Central for manual release."
+    dependsOn(
+        ":core:publishToMavenCentral",
+        ":extensions:publishToMavenCentral",
+        ":localization:publishToMavenCentral",
+        ":localization:processor:publishToMavenCentral",
+        ":compiler-plugin:publishToMavenCentral",
+    )
+    dependsOn(gradle.includedBuild("discord-toolkit-gradle-plugin").task(":publishToMavenCentral"))
+}
+tasks.register("publishAllToMavenLocal") {
+    group = "publishing"
+    dependsOn(
+        ":core:publishToMavenLocal",
+        ":extensions:publishToMavenLocal",
+        ":localization:publishToMavenLocal",
+        ":localization:processor:publishToMavenLocal",
+        ":compiler-plugin:publishToMavenLocal",
+    )
+    dependsOn(gradle.includedBuild("discord-toolkit-gradle-plugin").task(":publishToMavenLocal"))
 }
 
-java {
-    sourceCompatibility = JavaVersion.toVersion(jvmVersion)
-    targetCompatibility = JavaVersion.toVersion(jvmVersion)
-
-    withJavadocJar()
-    withSourcesJar()
+tasks.named("assemble") {
+    dependsOn(subprojects.map { "${it.path}:assemble" })
+    dependsOn(gradle.includedBuild("discord-toolkit-gradle-plugin").task(":assemble"))
 }

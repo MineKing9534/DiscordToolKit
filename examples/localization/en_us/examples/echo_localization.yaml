@@ -1,5 +1,0 @@
-command.echo:
-  response: 'You message: **${ text }**'
-  description: Sends the given message as the bot
-  options:
-    text.description: The message to send

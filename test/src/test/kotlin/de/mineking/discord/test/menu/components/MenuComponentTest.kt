@@ -1,0 +1,203 @@
+package de.mineking.discord.test.menu.components
+
+import de.mineking.discord.menu.Action
+import de.mineking.discord.menu.action
+import de.mineking.discord.menu.components.ComponentTransformationMode
+import de.mineking.discord.menu.components.stringSelect
+import de.mineking.discord.menu.components.text
+import de.mineking.discord.menu.components.withComponentTransformer
+import de.mineking.discord.menu.components.withDisabled
+import de.mineking.discord.menu.message.components.actionRow
+import de.mineking.discord.menu.message.components.button
+import de.mineking.discord.menu.message.components.container
+import de.mineking.discord.menu.runtime.MenuResult
+import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.state
+import de.mineking.discord.test.menu.testMenuContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import net.dv8tion.jda.api.components.buttons.Button
+import net.dv8tion.jda.api.components.selections.StringSelectMenu
+import net.dv8tion.jda.api.components.textdisplay.TextDisplay
+import net.dv8tion.jda.api.components.tree.ComponentTree
+import net.dv8tion.jda.api.components.tree.MessageComponentTree
+import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent
+import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ComponentContextTest {
+    @Test
+    fun `disabled is inherited and false explicitly overrides a disabled parent`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("disabled") {
+            val noop = action<GenericInteractionCreateEvent, Unit>("noop") { }
+            withDisabled(true) {
+                container {
+                    actionRow {
+                        button(noop, "Inherited")
+                        withDisabled(null) { button(noop, "Still inherited") }
+                        withDisabled(false) { button(noop, "Enabled") }
+                        button(noop, "Restored parent")
+                    }
+                    actionRow { stringSelect(action<List<String>>("select") { }) { option("one", "One") } }
+                }
+            }
+            actionRow { button(noop, "Outside") }
+        }
+        val message = runtime.create(menu, testMenuContext())
+        val tree = MessageComponentTree.of(message.components)
+        val flags = tree.findAll(Button::class.java).associate { it.label to it.isDisabled }
+        assertEquals(
+            mapOf(
+                "Inherited" to true,
+                "Still inherited" to true,
+                "Enabled" to false,
+                "Restored parent" to true,
+                "Outside" to false,
+            ),
+            flags,
+        )
+        assertTrue(tree.findAll(StringSelectMenu::class.java).single().isDisabled)
+    }
+}
+
+class ComponentTransformationTest {
+    @Test
+    fun `composition modes select parent first local first or replacement and siblings restore`() = runTest {
+        val parentInputs = mutableListOf<String>()
+        val childInputs = mutableListOf<String>()
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("transform-composition") {
+            withComponentTransformer({ component ->
+                if (component is Button) {
+                    parentInputs += component.label
+                    component.withLabel(component.label + "P")
+                } else {
+                    component
+                }
+            }, mode = ComponentTransformationMode.ParentFirst) {
+                container {
+                    actionRow {
+                        button(Action.None, "Parent")
+                        withComponentTransformer({ component ->
+                            if (component is Button) {
+                                childInputs += component.label
+                                component.withLabel(component.label + "C")
+                            } else {
+                                component
+                            }
+                        }, mode = ComponentTransformationMode.ParentFirst) { button(Action.None, "Nested") }
+                        withComponentTransformer({ component ->
+                            if (component is Button) component.withLabel(component.label + "C") else component
+                        }, mode = ComponentTransformationMode.LocalFirst) { button(Action.None, "Local") }
+                        withComponentTransformer({ component ->
+                            if (component is Button) component.withLabel(component.label + "R") else component
+                        }, mode = ComponentTransformationMode.Replace) { button(Action.None, "Replace") }
+                        button(Action.None, "Restored")
+                    }
+                }
+            }
+            actionRow { button(Action.None, "Outside") }
+        }
+        val message = runtime.create(menu, testMenuContext())
+        val labels = ComponentTree.of(message.components).findAll(Button::class.java).map { it.label }
+        assertEquals(listOf("ParentP", "NestedPC", "LocalCP", "ReplaceR", "RestoredP", "Outside"), labels)
+        assertEquals(listOf("Parent", "Nested", "LocalC", "Restored"), parentInputs)
+        assertEquals(listOf("NestedP"), childInputs)
+    }
+}
+
+class DisabledComponentTest {
+
+    @Test
+    fun `disabled flags are recalculated from state after an action`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("dynamic-disabled") {
+            var count by state("count", 0)
+            val increment = action("increment") { count++ }
+            actionRow {
+                button(increment, "Increment")
+                button(Action.None, "Availability", disabled = count == 0)
+            }
+        }
+        val initial = runtime.create(menu, testMenuContext())
+        val before = MessageComponentTree.of(initial.components).findAll(Button::class.java)
+        assertTrue(before.single { it.label == "Availability" }.isDisabled)
+        val updated = assertIs<MenuResult.Updated>(
+            runtime.handle(initial.componentIds, checkNotNull(before.single { it.label == "Increment" }.customId), testMenuContext()),
+        ).message
+        val after = MessageComponentTree.of(updated.components).findAll(Button::class.java)
+        assertFalse(after.single { it.label == "Availability" }.isDisabled)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MarkdownTextTest {
+    @Test
+    fun `markdown text renders one component and updates with persistent state`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("markdown-counter") {
+            var count by state("count", 0)
+            val increment = action<ButtonInteractionEvent, Unit>("increment") { count++ }
+            text {
+                heading("Counter")
+                paragraph {
+                    bold {
+                        delay(1.milliseconds)
+                        +"Count: $count"
+                    }
+                }
+            }
+            actionRow { button(increment, "Increment") }
+        }
+        val initial = runtime.create(menu, testMenuContext())
+        assertEquals(
+            listOf("# Counter\n**Count: 0**\n\n"),
+            MessageComponentTree.of(initial.components).findAll(TextDisplay::class.java).map { it.content },
+        )
+        val updated = assertIs<MenuResult.Updated>(
+            runtime.handle(initial.componentIds, initial.customIds.single(), testMenuContext()),
+        ).message
+        assertEquals(
+            listOf("# Counter\n**Count: 1**\n\n"),
+            MessageComponentTree.of(updated.components).findAll(TextDisplay::class.java).map { it.content },
+        )
+        assertEquals(1, updated.componentIds.size)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SelectsTest {
+    @Test
+    fun `empty selects have a disabled dummy option even in an enabled context`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("empty-selects") {
+            val noop = action<List<String>>("noop") { }
+            actionRow { stringSelect(noop) { } }
+            withDisabled(true) {
+                withDisabled(false) {
+                    actionRow { stringSelect(noop, "Nothing to choose", range = 2..5) { } }
+                }
+            }
+        }
+        val message = runtime.create(menu, testMenuContext())
+        val selects = MessageComponentTree.of(message.components).findAll(StringSelectMenu::class.java)
+        assertEquals(2, selects.size)
+        selects.forEach {
+            assertTrue(it.isDisabled)
+            assertEquals(1, it.options.size)
+            assertTrue(it.options.single().label.isNotBlank())
+            assertTrue(it.options.single().value.isNotBlank())
+            assertEquals(1, it.minValues)
+            assertEquals(1, it.maxValues)
+        }
+        assertEquals("Nothing to choose", selects.last().placeholder)
+    }
+}

@@ -1,0 +1,139 @@
+# Override only project-specific conventions; all other Detekt defaults remain enabled.
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  ComplexCondition:
+    allowedConditions: 5
+  CyclomaticComplexMethod:
+    allowedComplexity: 20
+    excludes: ['**/test/**']
+  LongMethod:
+    allowedLines: 80
+    excludes: ['**/test/**']
+  LongParameterList:
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 8
+    ignoreDefaultParameters: true
+  NestedBlockDepth:
+    allowedDepth: 6
+    excludes: ['**/test/**']
+  # Composable builders intentionally expose many small, overloaded operations.
+  TooManyFunctions:
+    allowedFunctionsPerFile: 60
+    allowedFunctionsPerClass: 60
+    allowedFunctionsPerInterface: 30
+    allowedFunctionsPerObject: 30
+    allowedFunctionsPerEnum: 20
+    excludes: ['**/test/**']
+
+exceptions:
+  TooGenericExceptionCaught:
+    # Framework boundaries translate arbitrary callback, serializer and JDA exceptions.
+    # Continue reporting catches of Throwable, Error and other broad runtime types.
+    exceptionNames:
+      - 'ArrayIndexOutOfBoundsException'
+      - 'Error'
+      - 'IllegalMonitorStateException'
+      - 'IndexOutOfBoundsException'
+      - 'NullPointerException'
+      - 'RuntimeException'
+      - 'Throwable'
+  ThrowingExceptionFromFinally:
+    # Cleanup-failure tests deliberately throw from finally to verify propagation.
+    excludes: ['**/test/**']
+
+naming:
+  EnumNaming:
+    enumEntryPattern: '[A-Z][A-Za-z0-9]*'
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9]*'
+  MatchingDeclarationName:
+    active: false
+
+style:
+  BracesOnIfStatements:
+    active: true
+    # Simple one-line conditionals are allowed; multiline branches must use braces.
+    singleLine: 'consistent'
+    multiLine: 'always'
+  BracesOnWhenStatements:
+    active: false
+  MandatoryBracesLoops:
+    active: true
+  MaxLineLength:
+    maxLineLength: &maxLineLength 160
+    excludeCommentStatements: true
+    excludes: ['**/test/**']
+  MagicNumber:
+    # Binary formats use masks and shifts; tests use representative numeric fixtures.
+    excludes: ['**/internal/**', '**/test/**', '**/*.kts']
+    ignoreRanges: true
+  ReturnCount:
+    max: 3
+    excludeGuardClauses: true
+  ThrowsCount:
+    max: 3
+    excludeGuardClauses: true
+  # Exceptions carry interaction diagnostics, not a Java serialization contract.
+  SerialVersionUIDInSerializableClass:
+    active: false
+  AbstractClassCanBeConcreteClass:
+    active: false
+
+ktlint:
+  active: true
+  code_style: 'intellij_idea'
+  StatementWrapping:
+    active: true
+  NoSemicolons:
+    active: true
+  MultiLineIfElse:
+    active: true
+  TryCatchFinallySpacing:
+    active: true
+  IfElseBracing:
+    active: true
+  WhenEntryBracing:
+    active: false
+  BlankLineBetweenWhenConditions:
+    active: false
+  FunctionSignature:
+    active: false
+  ClassSignature:
+    active: false
+  # Core naming rules define the project's CamelCase conventions.
+  PropertyName:
+    active: false
+  # Each length-aware wrapper otherwise defaults independently to 120 columns.
+  # Keep valid compact calls/lambdas within the same limit as the core line-length rule.
+  ArgumentListWrapping:
+    maxLineLength: *maxLineLength
+  BinaryExpressionWrapping:
+    maxLineLength: *maxLineLength
+  ContextReceiverListWrapping:
+    maxLineLength: *maxLineLength
+  ContextReceiverMapping:
+    maxLineLength: *maxLineLength
+  FunctionLiteral:
+    maxLineLength: *maxLineLength
+  FunctionReturnTypeSpacing:
+    maxLineLength: *maxLineLength
+  ParameterListSpacing:
+    maxLineLength: *maxLineLength
+  ParameterListWrapping:
+    maxLineLength: *maxLineLength
+  ParameterWrapping:
+    maxLineLength: *maxLineLength
+  PropertyWrapping:
+    maxLineLength: *maxLineLength
+  Wrapping:
+    maxLineLength: *maxLineLength
+  MaximumLineLength:
+    maxLineLength: *maxLineLength
+    excludes: ['**/test/**']
+  SpacingBetweenDeclarationsWithComments:
+    active: false
+  FunctionExpressionBody:
+    active: false

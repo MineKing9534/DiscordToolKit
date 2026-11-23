@@ -1,0 +1,5 @@
+block:
+  heading: '{title} at {site}'
+  description: '{style} description for {title}'
+  footer:
+    signature: 'signed by {author}'

@@ -1,0 +1,743 @@
+# DiscordToolKit
+
+A Kotlin/JVM toolkit for building Discord bots with [JDA](https://github.com/discord-jda/JDA). It provides Kotlin DSLs for commands, interactive menus, and localization, with optional Gradle and compiler support.
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Your first command](#your-first-command)
+- [Command options](#command-options)
+- [Menus, state, and interactive components](#menus-state-and-interactive-components)
+  - [Persistent state and size limits](#persistent-state-and-size-limits)
+  - [Memory and remember](#memory-and-remember)
+  - [Menu lifecycle and renderOnly](#menu-lifecycle-and-renderonly)
+  - [Implicit state keys](#implicit-state-keys)
+  - [State references](#state-references)
+  - [Parameterized actions](#parameterized-actions)
+- [Submenus](#submenus)
+- [Localization](#localization)
+- [Project layout](#project-layout)
+- [Building and checking](#building-and-checking)
+
+## Features
+
+- Slash commands, subcommands, and user/message context commands.
+- Typed command options, autocomplete, and command synchronization.
+- Interactive message menus and modals with state and actions.
+- Reusable UI helpers, including toggles, checkboxes, and selects.
+- YAML translation catalogs, ICU MessageFormat support, and KSP-generated bundle accessors.
+- Application emoji registration and Markdown helpers.
+- Coroutine-based interaction handling.
+
+## Requirements
+
+The current source tree targets:
+
+| Component | Version |
+| --- | --- |
+| JVM toolchain | Java 21 |
+| Kotlin | 2.4.21 |
+| JDA | 6.5.0 |
+| Gradle wrapper | 9.6.0 |
+
+See [`gradle/libs.versions.toml`](gradle/libs.versions.toml) for dependency versions.
+
+To run a bot, create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications), then install it in a test server with the `bot` and `applications.commands` scopes and the permissions your features need.
+
+> [!WARNING]
+> Keep your bot token private. Supply it through an environment variable or a secret manager; never commit it to source control.
+
+## Installation
+
+The library group is `dev.mineking.discord.toolkit`. This checkout uses version `2.0.0-SNAPSHOT`; that version string alone does **not** mean a snapshot is available from Maven Central. Use a version available in your configured repository, or build and publish locally from source.
+
+For a consuming project's `build.gradle.kts`:
+
+```kotlin
+plugins {
+    kotlin("jvm") version "2.4.21"
+}
+
+repositories {
+    mavenCentral()
+}
+
+val toolkitVersion = "<available-toolkit-version>"
+
+dependencies {
+    implementation("dev.mineking.discord.toolkit:extensions:$toolkitVersion")
+    implementation("net.dv8tion:JDA:6.5.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+```
+
+`extensions` exposes `core` and supplies the installer used below. JDA is a compile-only dependency of the toolkit, so your application must add it explicitly. For lower-level APIs without the installer, depend on `core` instead.
+
+### Optional Gradle plugin
+
+The plugin ID matches the publishing group: `dev.mineking.discord.toolkit`. Resolve its matching version through your plugin repositories before adding it to `plugins`:
+
+```kotlin
+id("dev.mineking.discord.toolkit") version "<available-toolkit-version>"
+```
+
+Configure only the capabilities you need:
+
+```kotlin
+discordToolKit {
+    core {
+        stateReferences = true
+    }
+    extensions()
+    localization {
+        basePackage = "com.example.bot"
+        resources { directory = layout.projectDirectory.dir("localization") }
+    }
+}
+```
+
+- `core { ... }` adds the core library; `stateReferences = true` enables compiler support for state references such as `count.ref`.
+- `extensions()` adds the extensions library.
+- `localization { ... }` enables KSP, localization dependencies, and catalog validation. The default YAML loader reads the project's `localization/` directory, and required locales default to English (US). Resource packaging is enabled independently by the explicit `resources` block.
+
+> [!NOTE]
+> Compiler support and localization setup are opt-in; applying the plugin alone does not enable them.
+
+## Your first command
+
+Set `DISCORD_TOKEN` in your process environment, then run this Kotlin entry point with the dependencies above:
+
+```kotlin
+import de.mineking.discord.command.runtime.SyncMode
+import de.mineking.discord.extensions.installDiscordToolKit
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import net.dv8tion.jda.api.JDABuilder
+
+suspend fun main() = coroutineScope {
+    val token = requireNotNull(System.getenv("DISCORD_TOKEN")) {
+        "Set DISCORD_TOKEN before starting the bot"
+    }
+    val jda = JDABuilder.createDefault(token).build().awaitReady()
+
+    try {
+        installDiscordToolKit(jda, this) {
+            commands {
+                global {
+                    slashCommand("ping", "Check whether the bot is online") {
+                        execute {
+                            reply("Pong!")
+                        }
+                    }
+                }
+                autoSync(SyncMode.Upsert)
+            }
+        }
+        awaitCancellation()
+    } finally {
+        jda.shutdown()
+    }
+}
+```
+
+The installer attaches the configured listeners to JDA. `autoSync(SyncMode.Upsert)` synchronizes commands at startup while retaining undeclared commands. Global command availability may take time to propagate. Keep the supplied coroutine scope alive while the bot is running, and cancel it during shutdown.
+
+> [!NOTE]
+> The default `autoSync()` mode can replace a target's command set and remove undeclared commands. Use `SyncMode.Upsert` when undeclared commands must be retained.
+
+## Command options
+
+Replace the `slashCommand` declaration inside `global { ... }` in the first example with this command. Put the imports at the top of your Kotlin file:
+
+```kotlin
+import de.mineking.discord.command.option.optional
+import de.mineking.discord.command.option.required
+
+// Inside global { ... }
+slashCommand("greet", "Send a greeting") {
+    val name = stringOption("name", "Who to greet", required()) {
+        minLength = 1
+        maxLength = 80
+    }
+    val times = integerOption("times", "How many greetings", optional(1)) {
+        minValue = 1
+        maxValue = 5
+    }
+    val style = stringOption("style", "Greeting style", optional("casual")) {
+        choice("casual", "Casual")
+        choice("formal", "Formal")
+    }
+
+    execute {
+        val greeting = if (style.value() == "formal") "Good day" else "Hello"
+        reply(List(times.value()) { "$greeting, ${name.value()}!" }.joinToString("\n"))
+    }
+}
+```
+
+Declare options while building the command; read them with `.value()` inside its handler. `required()` yields a non-null value, `optional(default)` supplies a default, and `optional()` yields a nullable value when omitted. Required options should precede optional ones. Other builders include `booleanOption`, `userOption`, `roleOption`, and channel options.
+
+## Menus, state, and interactive components
+
+This counter menu keeps its value between interactions. Add these imports and helper function to your bot's Kotlin file:
+
+```kotlin
+import de.mineking.discord.menu.action
+import de.mineking.discord.menu.components.text
+import de.mineking.discord.menu.message.components.actionRow
+import de.mineking.discord.menu.message.components.button
+import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.state
+
+fun MenuRuntime.registerCounter() = registerMessageMenu<Int>("counter") {
+    var count by state("count", fromInput { input })
+    val increment = action("increment") { count++ }
+    val reset = action("reset") { count = 0 }
+
+    text("Count: $count")
+    actionRow {
+        button(increment, "+1")
+        button(reset, "Reset")
+    }
+}
+```
+
+Inside `installDiscordToolKit(jda, this) { ... }`, register the menu and a command that opens it:
+
+```kotlin
+val counter = menus { registerCounter() }
+commands {
+    global {
+        slashCommand("counter", "Open an interactive counter") {
+            val start = integerOption("start", "Starting value", optional(0))
+            execute { replyMenu(counter, start.value()) }
+        }
+    }
+    autoSync(SyncMode.Upsert)
+}
+```
+
+Use the `optional` and `SyncMode` imports from the earlier examples. `menus { ... }` installs the menu listener using the same runtime that registered the menu.
+
+`state("count", ...)` declares persistent menu state; `fromInput { input }` supplies its initial value when the menu opens. Actions update that state and the menu is rendered again. Explicit keys identify state and actions across interactions, so keep them stable and unique within their scope. These examples do not require the state-reference compiler plugin.
+
+### Persistent state and size limits
+
+Menu `state` is **restart-persistent**: all persistent menu state is serialized into the components' **custom IDs**, not held in a server-side session or database. A later interaction carries the snapshot back to the bot, even after a process restart. Register compatible menu definitions again, keeping menu IDs, scoped state/action keys, and serializers compatible so existing messages can still be handled.
+
+> [!IMPORTANT]
+> State is a small snapshot, not general-purpose storage. Discord limits each custom ID to **100 characters**. The runtime distributes the payload across available carriers, but protocol overhead and available components constrain capacity; oversized state throws `MenuStateTooLarge`.
+
+Use state economically:
+
+- Store entity IDs, small selections, flags, counters, and page numbers—not entire entities, API responses, or large lists.
+- Resolve an entity by ID during rendering; load large data from your database or service. Keep durable business data there, rather than treating a message snapshot as its authoritative record.
+- Store a page/filter and query the current results instead of serializing every result. Keep bound action arguments small too; those also travel in interaction IDs.
+- Use `remember` for transaction-local work and `memory` for optional runtime caches, not as replacements for durable storage.
+
+> [!WARNING]
+> State is not signed or encrypted. Do not put secrets in it or treat a stored entity ID as proof of authorization; recheck access when resolving it.
+
+For example, this menu stores only a `Long` ID and fetches the entity for presentation. Supply your application's repository lookup as `fetchEntity`:
+
+```kotlin
+import de.mineking.discord.menu.RememberKey
+import de.mineking.discord.menu.components.text
+import de.mineking.discord.menu.remember
+import de.mineking.discord.menu.renderOnly
+import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.state
+
+data class Entity(val id: Long, val name: String)
+
+fun registerEntityMenu(
+    runtime: MenuRuntime,
+    fetchEntity: suspend (Long) -> Entity,
+) = run {
+    val entityKey = RememberKey<Entity>()
+
+    runtime.registerMessageMenu<Long>("entity") {
+        val entityId by state("entityId", fromInput { input })
+        renderOnly {
+            val entity = remember(entityKey) { fetchEntity(entityId) }
+            text(entity.name)
+        }
+    }
+}
+```
+
+The entity needs no state serializer because it is never put in persistent state. Handle missing/deleted entities and access checks in your lookup. Render-time fetching keeps the lookup out of action reconstruction.
+
+### Memory and `remember`
+
+| API | Lifetime | Typical use |
+| --- | --- | --- |
+| `state` | Serialized snapshot carried by Discord interactions; survives bot restarts. | Small menu values needed by future interactions. |
+| `remember` | One execution transaction, including reconstruction, callback, and final render. | Reusing a lookup or calculation within that transaction. |
+| `memory` | The lifetime of one `MenuRuntime`; lost on restart or runtime replacement. | Shared runtime caches or services. |
+
+**`remember`** takes an identity-based `RememberKey<T>` and a suspending initializer. Declare the key outside the repeatable menu body, as in the entity example. Reusing that key at the same menu and `key(...)` path reuses the value for the transaction; a new interaction starts a new cache. Creating a fresh key for each call defeats memoization.
+
+The entity example initializes its remembered value inside `renderOnly`, so it is **not available to action callbacks during handling**. If an action needs that value, call `remember(entityKey) { ... }` outside `renderOnly`, before declaring the action. In the callback, use `rememberedValue(entityKey)` at the same key path. `rememberValue(entityKey, value)` replaces the cached value, and `invalidateRememberedValue(entityKey)` makes the next `remember` call recompute it. Invalidate or replace it when its dependencies change; the cache key does not automatically include an entity ID or other input.
+
+**`memory`** takes a stable `MemoryKey<T>` with an explicit sharing scope:
+
+- `MemoryScope.Runtime`: shared across every menu and key path in the runtime.
+- `MemoryScope.Menu`: shared within one declaring menu, across its key paths; nested menus are separate.
+- `MemoryScope.Key`: shared within one declaring menu and explicit `key(...)` path. Layout nesting does not introduce a key scope.
+
+> [!WARNING]
+> No memory scope is per-message or per-user. Two messages for the same menu/path can share the same memory entry. Use an explicit ID-indexed map when that distinction matters, and provide eviction/invalidation for caches.
+
+For example, a runtime-wide interaction counter can use a thread-safe in-memory value:
+
+```kotlin
+import de.mineking.discord.menu.state.MemoryKey
+import de.mineking.discord.menu.state.MemoryScope
+import java.util.concurrent.atomic.AtomicInteger
+
+// Declare once, outside the repeatable menu body.
+private val clickCountKey = MemoryKey<AtomicInteger>(MemoryScope.Runtime)
+
+// Inside a menu body, outside renderOnly:
+val recordClick = action("record-click") {
+    memory(clickCountKey) { AtomicInteger() }.incrementAndGet()
+    rerender()
+}
+renderOnly {
+    text("Runtime clicks: ${memory(clickCountKey) { AtomicInteger() }.get()}")
+    actionRow { button(recordClick, "Record click") }
+}
+```
+
+The initializer is synchronous and atomic, but mutable values still need their own concurrency safety. Neither memory changes nor remembered-value changes automatically request a rerender; the example calls `rerender()` explicitly. Runtime memory has no built-in TTL, eviction, or size limit, and is not restart-persistent.
+
+### Menu lifecycle and `renderOnly`
+
+A menu body is a **repeatable declaration**, not a one-time setup callback:
+
+1. **Creation (`MenuPhase.Render`):** the body initializes missing state and builds the initial message or modal.
+2. **Interaction (`MenuPhase.Handle`):** the runtime restores the interaction's state snapshot and reruns declarations to reconstruct the selected action. Reconstruction can stop as soon as the action is found; code after its declaration is not guaranteed to run.
+3. **Callback:** the selected action executes once against the restored state.
+4. **Update (`MenuPhase.Render`):** the body runs again if serialized state changed or the action requested `rerender()`. An unchanged action does not automatically redraw the message. Replies and navigation can change which menu is rendered.
+
+Use `renderOnly` for presentation and render-time data loading. Its block runs only while rendering the **visible menu**, not during handling or reconstruction of a nested menu's parents. Here is an alternative counter showing that separation:
+
+```kotlin
+import de.mineking.discord.menu.renderOnly
+
+// Uses the other imports from the counter example.
+fun MenuRuntime.registerLifecycleCounter() = registerMessageMenu<Int>("lifecycle-counter") {
+    var count by state("count", fromInput { input })
+    val increment = action("increment") { count++ }
+    val setCount = action<Int>("set-count") { count = it }
+
+    renderOnly {
+        text("Count: $count")
+        actionRow {
+            button(increment, "+1")
+            button(setCount.bind(0), "Reset")
+        }
+    }
+}
+```
+
+> [!IMPORTANT]
+> A menu body runs repeatedly and may stop early during action reconstruction. Keep state, actions, and callback machinery outside `renderOnly` and other conditionals.
+
+**Declaration rules:**
+
+- Declare state and actions outside `renderOnly`, with stable keys and control flow that is also available during handling. Declare state before actions that use it. Do not perform one-off external side effects in the repeatable menu body; put interaction-triggered effects in the action callback.
+- `action`, action adapters such as `map` and `partial`, action-level `bindPartial(value) { ... }`, and composition with `+` declare callback machinery. They must be outside `renderOnly` and cannot be declared inside action callbacks. A helper that declares any of these has the same restriction, even if called from a component builder.
+- `Action.bind(value)` only captures input, so it **is allowed inside `renderOnly`**, as shown above. Likewise, a `PartialAction` declared outside can have its capture bound inside; that is different from declaring a partial adapter there.
+- Keep nested-menu declarations (`menuButton`, `modalButton`), modal values, and modal submission handlers outside `renderOnly`. Wrapping the earlier submenu or modal examples wholesale in `renderOnly` is not valid: they declare navigation or callback machinery as well as presentation.
+- State declarations also belong outside `renderOnly` so their handles can be restored during handling, even though state currently lacks the runtime guard that rejects action declarations there.
+
+`renderOrElse(default) { ... }` calculates a render-time value and returns `default` during handling. Unlike `renderOnly`, it also runs while reconstructing parents in the Render phase; its block has the same declaration restrictions. Use `initialize { ... }` for creation-only assignments to state already declared before that block, not for declaring new state.
+
+### Implicit state keys
+
+You can omit the key when delegating a local property:
+
+```kotlin
+// Inside a menu body:
+var count by state(0)                       // Implicit key: "count"
+val label by state("Counter")               // Implicit key: "label"
+var initialCount by state(fromInput { input }) // Implicit key: "initialCount"
+```
+
+The delegated **property name** becomes the key within the current declaration scope. This uses ordinary Kotlin delegation and does **not** require the compiler plugin. The slot is declared when the property is delegated; an explicit-key call such as `state("count", 0)` declares it immediately and also returns a handle you can retain.
+
+> [!TIP]
+> Renaming an implicitly keyed property changes its persisted identity. Use an explicit key when a Kotlin rename should leave existing menu state intact.
+
+Keys must be unique within their scope; repeated reusable component instances need separate `key(...)` scopes rather than duplicate state declarations. Initializer lambdas run only when the scoped slot is absent, not on every interaction.
+
+For example, these independent scopes allow the same local property name without a collision:
+
+```kotlin
+import de.mineking.discord.menu.key
+
+// Inside a menu body:
+key("left") {
+    var count by state(0) // "left/count"
+    text("Left: $count")
+}
+key("right") {
+    var count by state(0) // "right/count"
+    text("Right: $count")
+}
+```
+
+Nested scope prefixes compose. Use stable instance identifiers for repeated components, rather than list positions that may change when items are reordered. Scope keys must be nonempty and cannot contain `/`.
+
+### State references
+
+A delegated property normally gives you its **value**. With compiler support enabled, `count.ref` gives you its backing `MutableState<Int>` instead, allowing reusable components to update the same slot.
+
+Enable the toolkit Gradle plugin's compiler feature:
+
+```kotlin
+discordToolKit {
+    core {
+        stateReferences = true
+    }
+}
+```
+
+This alternative counter uses an implicit key and passes its state to a reusable button component. Use `menus { registerRefCounter() }` instead of `menus { registerCounter() }` in the installer example:
+
+```kotlin
+import de.mineking.discord.menu.action
+import de.mineking.discord.menu.components.text
+import de.mineking.discord.menu.message.components.MessageComponentScope
+import de.mineking.discord.menu.message.components.actionRow
+import de.mineking.discord.menu.message.components.button
+import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.MutableState
+import de.mineking.discord.menu.state.ref
+import de.mineking.discord.menu.state.state
+import net.dv8tion.jda.api.components.actionrow.ActionRowChildComponent
+
+fun MenuRuntime.registerRefCounter() = registerMessageMenu<Int>("ref-counter") {
+    var count by state(fromInput { input })
+    text("Count: $count")
+    actionRow { counterButtons(count.ref) }
+}
+
+private fun MessageComponentScope<ActionRowChildComponent>.counterButtons(
+    counter: MutableState<Int>,
+) {
+    var value by counter
+
+    val increment = action("increment") { value++ }
+    val decrement = action("decrement") { value-- }
+
+    button(increment, "+1")
+    button(decrement, "-1")
+}
+```
+
+The helper delegates to the existing handle; it does not declare a second state slot. The compiler rewrites `.ref` to access that handle without reading the property's value. It supports local properties delegated to `MutableState`, not arbitrary values, read-only `State` delegates, or widened property types.
+
+Without compiler support, retain the handle explicitly and pass it directly:
+
+```kotlin
+// Inside a menu body; no .ref or compiler feature needed:
+val counter = state("count", fromInput { input })
+var count by counter
+text("Count: $count")
+actionRow { counterButtons(counter) }
+```
+
+### Parameterized actions
+
+An `action<P>` declares a handler that still needs input of type `P`. For example, one action can serve several increment buttons. Inside the counter menu body, replace the separate increment/reset actions and their row with:
+
+```kotlin
+val change = action<Int>("change") { delta -> count += delta }
+
+actionRow {
+    button(change.bind(-1), "-1")
+    button(change.bind(1), "+1")
+    button(change.bind(10), "+10")
+}
+```
+
+`bind(value)` returns an invocation with no remaining input, suitable for a button. It does **not** execute the handler: the bound value is serialized when binding and delivered when that button is clicked. Later mutations of the original value do not change the binding. Declare the action once with a stable key, then reuse it with different arguments instead of redeclaring that key for every button. Captured values need serializers and should be small because they travel in interaction IDs; custom serializable types also need Kotlin serialization setup.
+
+> [!NOTE]
+> Neither parameterized actions nor implicit state keys require the toolkit compiler plugin. The `.ref` convenience does require `core { stateReferences = true }`.
+
+Components can supply input themselves. The `action<List<String>>("choose")` in the next example receives values from the select interaction, so it is passed to `stringSelect` without binding. Buttons supply no such input, which is why `change.bind(...)` is needed above.
+
+### Selects and modal input
+
+To add a selection and a rename dialog, add these imports:
+
+```kotlin
+import de.mineking.discord.menu.components.stringSelect
+import de.mineking.discord.menu.message.components.modalButton
+import de.mineking.discord.menu.modal.components.label
+import de.mineking.discord.menu.modal.components.textInput
+import de.mineking.discord.menu.modal.modalValue
+```
+
+Inside `registerMessageMenu<Int>("counter") { ... }`, declare the extra state and action alongside `count` and `increment`:
+
+```kotlin
+var name by state("name", "Counter")
+var selected by state("selected", emptyList<String>())
+val choose = action<List<String>>("choose") { values -> selected = values }
+```
+
+Then add these components to the same menu body after the existing counter row:
+
+```kotlin
+text("$name — selected: ${selected.joinToString()}")
+actionRow {
+    stringSelect(choose, range = 0..2) {
+        option("one", "One", default = "one" in selected)
+        option("two", "Two", default = "two" in selected)
+    }
+}
+actionRow {
+    modalButton("rename", "Rename") {
+        title("Rename counter")
+        val newName = modalValue<String>("new-name")
+        label("Name") {
+            textInput(action = newName.bind(), value = name, maxLength = 30)
+        }
+        onSubmit { name = newName.value() }
+    }
+}
+```
+
+The select action receives the selected option **values**, not their labels. `range = 0..2` allows no selection or up to two selections. Read modal values inside `onSubmit`; after submission the parent menu is shown again. Opening a modal must be the initial interaction response, so do not defer that response first.
+
+## Submenus
+
+A nested menu can share its parent's state and actions. Add these imports:
+
+```kotlin
+import de.mineking.discord.menu.Defer
+import de.mineking.discord.menu.message.components.menuButton
+```
+
+Add the following row inside the counter menu body, where `count` and `increment` are available:
+
+```kotlin
+actionRow {
+    menuButton("details", "Details", defer = Defer.Edit) { back ->
+        text("Current count: $count")
+        actionRow {
+            button(increment, "+1")
+            menuButton("more", "More", defer = Defer.Edit) { parent ->
+                text("This is a second-level submenu. Count: $count")
+                actionRow { button(parent, "Back to details") }
+            }
+            button(back, "Back to counter")
+        }
+    }
+}
+```
+
+Each `menuButton` supplies a back action for its immediate parent. Updating `count` in the details view updates the same state used by the main counter; it does not create a separate counter. `Defer.Edit` acknowledges navigation as an edit to the existing message.
+
+## Localization
+
+Localization uses typed Kotlin bundle interfaces and ICU MessageFormat messages. YAML is the built-in catalog format; custom loaders can supply catalogs at runtime and during KSP processing. The Gradle plugin configures build-time validation and generates binding helpers with KSP.
+
+### 1. Enable localization
+
+With the toolkit Gradle plugin applied as described above, configure `build.gradle.kts` (put the import at the top):
+
+```kotlin
+import net.dv8tion.jda.api.interactions.DiscordLocale
+
+discordToolKit {
+    localization {
+        basePackage = "com.example.bot"
+        locales = listOf(DiscordLocale.ENGLISH_US, DiscordLocale.GERMAN)
+        resources { directory = layout.projectDirectory.dir("localization") }
+    }
+}
+```
+
+> [!NOTE]
+> No separate KSP setup is needed. Both configured locales must supply the declared bundles.
+
+### 2. Declare a bundle
+
+Create `src/main/kotlin/com/example/bot/text/CounterText.kt`:
+
+```kotlin
+package com.example.bot.text
+
+import de.mineking.discord.localization.LocalizationBundle
+
+@LocalizationBundle
+interface CounterText {
+    val userName: String
+    val count: Int
+
+    fun title(): String
+    fun valueLabel(): String
+    fun confirmRemoval(itemName: String): String
+}
+```
+
+Properties are shared message arguments; method parameters are arguments for that particular message.
+
+### 3. Add translation catalogs
+
+Paths are relative to the **project root**, not `src/main/resources`. The package suffix after `basePackage` is `text`, and the inferred bundle name is `counterText`.
+
+`localization/en-US/text/counterText.yml`:
+
+```yaml
+title: "{userName}'s counter"
+valueLabel: "{count, plural, one {# item} other {# items}}"
+confirmRemoval: "Remove {itemName} from {userName}'s counter?"
+```
+
+`localization/de/text/counterText.yml`:
+
+```yaml
+title: "Zähler von {userName}"
+valueLabel: "{count, plural, one {# Eintrag} other {# Einträge}}"
+confirmRemoval: "{itemName} aus dem Zähler von {userName} entfernen?"
+```
+
+`valueLabel` uses ICU MessageFormat plural rules; `#` expands to the count.
+
+### 4. Bind and use translations
+
+After KSP runs, the generated `count` and `userName` helpers are available in the bundle's package. This standalone example does not need a Discord connection:
+
+```kotlin
+package com.example.bot
+
+import com.example.bot.text.CounterText
+import com.example.bot.text.count
+import com.example.bot.text.userName
+import de.mineking.discord.localization.runtime.TranslationManager
+import de.mineking.discord.localization.source.yaml.YamlCatalogLoader
+import net.dv8tion.jda.api.interactions.DiscordLocale
+
+fun main() {
+    val translations = TranslationManager(DiscordLocale.ENGLISH_US, YamlCatalogLoader.resources())
+    var currentCount = 1
+    val text = translations.bind<CounterText>(DiscordLocale.GERMAN) {
+        userName { "Ada" }
+        count { currentCount }
+    }
+
+    println(text.title())                 // Zähler von Ada
+    println(text.valueLabel())            // 1 Eintrag
+    currentCount = 3
+    println(text.valueLabel())            // 3 Einträge
+    println(text.confirmRemoval("Widget"))
+}
+```
+
+Supply a provider for every bundle property. Providers are evaluated when messages are resolved, so changing `currentCount` changes the next result. In a bot handler you can send the resolved string with `reply(text.valueLabel())`; bind the bundle to the locale you want for that interaction.
+
+For user-locale helpers, localized command metadata, and menus working together, see the [counter example](test/src/main/kotlin/de/mineking/discord/example/Counter.kt) and its [build configuration](test/build.gradle.kts). That example also enables state-reference compiler support and reads its token from `TOKEN`.
+
+### Custom catalog sources
+
+Pass a `CatalogLoader` to `TranslationManager` to load translations from another format or an application-owned store. A loader returns a `TranslationCatalog` of locale-indexed trees. The builder accepts fully qualified dotted message paths:
+
+```kotlin
+import de.mineking.discord.localization.source.CatalogLoader
+import de.mineking.discord.localization.catalog.TranslationCatalog
+
+val loader = CatalogLoader {
+    TranslationCatalog.Builder()
+        .put(DiscordLocale.ENGLISH_US, "text.counterText.title", "{userName}'s counter")
+        .put(DiscordLocale.ENGLISH_US, "text.counterText.valueLabel", "{count} items")
+        .put(DiscordLocale.ENGLISH_US, "text.counterText.confirmRemoval", "Remove {itemName} from {userName}'s counter?")
+        .build()
+}
+val translations = TranslationManager(DiscordLocale.ENGLISH_US, loader)
+```
+
+The loader runs at construction and on `reload()`. Format-independent validation, locale fallback, and atomic reload apply to custom sources too. For explicitly declared empty bundles, call `section(locale, "bundle.namespace")` on the builder so they are validated as incomplete rather than treated as absent. Alternatively, construct `TranslationCatalog(locales)` from nested `CatalogNode.Section` and `CatalogNode.Message` nodes; section child names are individual, undotted path segments. `locales` and section `children` are immutable snapshots, and `section.node("nested.message")` resolves a dotted path.
+
+`YamlCatalogLoader.directory(path)` and `YamlCatalogLoader.resources()` provide the built-in loaders; their `load()` method returns a `TranslationCatalog`. Pass a loader explicitly: `TranslationManager(defaultLocale, YamlCatalogLoader.directory(path))` or `TranslationManager(defaultLocale, YamlCatalogLoader.resources())`. For a custom resource directory and class loader, use `TranslationManager(defaultLocale, YamlCatalogLoader.resources(resourceDirectory, classLoader), classLoader)`.
+
+### Custom sources at build time
+
+KSP needs the catalog too: it validates messages and generates typed accessors for their placeholders. Put the custom loader in a **separate compiled module**, for example `:translation-loader`, with a dependency on the toolkit's `localization` artifact. Alongside the `loader` definition above, expose a public factory with a public no-argument constructor:
+
+```kotlin
+package com.example.translations
+
+import de.mineking.discord.localization.source.CatalogLoader
+import de.mineking.discord.localization.source.CatalogLoaderContext
+import de.mineking.discord.localization.source.CatalogLoaderFactory
+
+class ApplicationCatalogFactory : CatalogLoaderFactory {
+    override fun create(context: CatalogLoaderContext): CatalogLoader = loader
+}
+```
+
+The consuming project's `build.gradle.kts` selects it explicitly:
+
+```kotlin
+dependencies {
+    add("ksp", project(":translation-loader"))
+    // Add to kspTest too if test sources declare localization bundles.
+}
+
+discordToolKit {
+    localization {
+        basePackage = "com.example.bot"
+        locales = listOf(DiscordLocale.ENGLISH_US)
+        loader {
+            factoryClass = "com.example.translations.ApplicationCatalogFactory"
+            // Defaults to project/localization for every factory:
+            // directory = layout.projectDirectory.dir("translations")
+            val settingsFile = layout.projectDirectory.file("translation-settings.json")
+            inputs.from(settingsFile)
+            options.put("variant", "public")
+        }
+    }
+}
+```
+
+The factory receives the directory, string options, and declared input paths through `CatalogLoaderContext` (the directory remains nullable for callers outside the Gradle plugin). KSP creates one catalog snapshot per processor run. Loader implementations must be on the KSP processor classpath, not only the application's runtime classpath; they cannot be declared in the consuming source set itself.
+
+All loaders use the same declarative `loader` block; no live loader instance is serialized into KSP. `factoryClass` defaults to `de.mineking.discord.localization.source.yaml.YamlCatalogLoaderFactory`. Every factory gets the default directory (`localization`), unless `loader.directory` is explicitly overridden. YAML is an ordinary built-in factory, and its directory can be overridden with `loader { directory = layout.projectDirectory.dir("translations") }`.
+
+`resources.directory` defaults to `loader.directory`, regardless of the selected factory. When that directory is set, the plugin automatically copies its YAML files into main resources and writes their resource index; tests inherit that copy. Override the packaging directory with `resources { directory = layout.projectDirectory.dir("translations") }`. For other formats, configure ordinary Gradle resources as required by your loader. Pass the corresponding runtime loader to `TranslationManager`. Track all files read by the build-time loader through `directory` or `inputs`; factory names, options, and these files are task inputs. Untracked remote changes cannot invalidate Gradle's up-to-date checks.
+
+> [!TIP]
+> Files declared in `loader.inputs` are both tracked by Gradle and exposed to the factory as `context.inputs: List<Path>`—no duplicate path options are needed. For the single-file example above, read `context.inputs.single()` inside `create(context)` and pass that path to your loader. Provider-backed task outputs retain their producer dependencies.
+
+`context.inputs` is an immutable snapshot of sorted absolute paths, separate from `context.directory`; input directories are passed as directory paths, not expanded into their files. It is empty when no additional inputs are declared. Use `context.options` for non-file settings such as `variant`, and `context.directory` for the conventional catalog root.
+
+### Operational considerations
+
+- Keep serialized menu state and captured action arguments small; use IDs and external storage for larger data, as described in [Persistent state and size limits](#persistent-state-and-size-limits).
+- Application emoji initialization reconciles registered emoji bases and can delete application emojis outside those bases. Review the registered set before enabling it on an existing bot.
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| [`core/`](core/) | Commands, menus, interaction handling, emojis, and Markdown utilities. |
+| [`extensions/`](extensions/) | Toolkit installer, UI helpers, and localization integration. |
+| [`localization/`](localization/) | Translation runtime and YAML catalog support. |
+| [`localization/processor/`](localization/processor/) | KSP processor for localization bundles. |
+| [`compiler-plugin/`](compiler-plugin/) | Kotlin compiler support for state references. |
+| [`gradle-plugin/`](gradle-plugin/) | Optional build integration; an included Gradle build. |
+| [`test/`](test/) | Integration tests and example bot code. |
+| [`buildSrc/`](buildSrc/) | Shared build, testing, and publishing conventions. |

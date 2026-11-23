@@ -1,0 +1,12 @@
+command:
+  description: "Opens a counter menu"
+  optionDescription: "The initial value for the counter"
+
+menu:
+  title: "My Counter"
+  message: >-
+    {count,plural,
+      =0 {*No items*}
+      one {**#** item}
+      other {**#** items}
+    }

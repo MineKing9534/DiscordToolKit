@@ -1,0 +1,5 @@
+when: "{is}"
+context: "{localizationContext}/{kotlin}"
+mapOf: "{value}"
+aliases: "{localizationMapOf}/{localizationMapOf_}"
+shared: "{object}"
