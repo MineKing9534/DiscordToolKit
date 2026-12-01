@@ -1,6 +1,5 @@
 package de.mineking.discord.test.menu.modal
 
-import de.mineking.discord.menu.RememberKey
 import de.mineking.discord.menu.action
 import de.mineking.discord.menu.components.stringSelect
 import de.mineking.discord.menu.components.text
@@ -9,12 +8,12 @@ import de.mineking.discord.menu.key
 import de.mineking.discord.menu.modal.components.label
 import de.mineking.discord.menu.modal.components.textInput
 import de.mineking.discord.menu.modal.modalValue
-import de.mineking.discord.menu.remember
 import de.mineking.discord.menu.renderOnly
 import de.mineking.discord.menu.runtime.MenuExecutionException
 import de.mineking.discord.menu.runtime.MenuPhase
 import de.mineking.discord.menu.runtime.MenuResult
 import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.CacheKey
 import de.mineking.discord.menu.state.state
 import de.mineking.discord.test.menu.modalEvent
 import de.mineking.discord.test.menu.testMenuContext
@@ -91,11 +90,11 @@ class ModalInteractionTest {
         val events = mutableListOf<String>()
         var fetches = 0
         val runtime = MenuRuntime()
-        val dataKey = RememberKey<String>()
+        val dataKey = CacheKey<String>()
         val form = runtime.registerModalMenu("pipeline") {
             var count by state("count", 0)
             title("Pipeline")
-            remember(dataKey) {
+            cache(dataKey) {
                 fetches++
                 "loaded"
             }
@@ -104,14 +103,14 @@ class ModalInteractionTest {
             try {
                 onSubmit {
                     count++
-                    val data = rememberedValue(dataKey)
+                    val data = cache[dataKey]
                     events += "first:${first.value()}:$count:$data"
                 }
                 if (phase == MenuPhase.Handle) events += "after-first"
                 val second = modalValue<String>("second")
                 label("Second") { textInput(action = second.bind()) }
                 onSubmit {
-                    val data = rememberedValue(dataKey)
+                    val data = cache[dataKey]
                     events += "second:${second.value()}:$count:$data"
                 }
             } finally {
