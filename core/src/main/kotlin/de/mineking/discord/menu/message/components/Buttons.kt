@@ -5,7 +5,7 @@ import de.mineking.discord.menu.ActionScope
 import de.mineking.discord.menu.Defer
 import de.mineking.discord.menu.action
 import de.mineking.discord.menu.components.ComponentScope
-import de.mineking.discord.menu.components.component
+import de.mineking.discord.menu.components.actionComponent
 import de.mineking.discord.menu.components.effectiveDisabled
 import de.mineking.discord.menu.message.MessageMenu
 import de.mineking.discord.menu.message.MessageRenderScope
@@ -27,8 +27,9 @@ fun ComponentScope<Button>.button(
 ) {
     require(style != ButtonStyle.LINK && style != ButtonStyle.PREMIUM) { "Use linkButton or premiumButton" }
     val resolvedDisabled = effectiveDisabled(disabled)
-    component(action) {
-        Button.of(style, it, label, emoji)
+    actionComponent(action.component()) { id, uniqueId ->
+        Button.of(style, id, label, emoji)
+            .withUniqueId(uniqueId)
             .withEmoji(emoji)
             .withDisabled(resolvedDisabled)
     }

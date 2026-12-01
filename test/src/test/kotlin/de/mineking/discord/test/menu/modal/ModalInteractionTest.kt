@@ -11,7 +11,6 @@ import de.mineking.discord.menu.modal.components.textInput
 import de.mineking.discord.menu.modal.modalValue
 import de.mineking.discord.menu.remember
 import de.mineking.discord.menu.renderOnly
-import de.mineking.discord.menu.runtime.InvalidMenuState
 import de.mineking.discord.menu.runtime.MenuExecutionException
 import de.mineking.discord.menu.runtime.MenuPhase
 import de.mineking.discord.menu.runtime.MenuResult
@@ -34,6 +33,25 @@ import kotlin.time.Duration.Companion.milliseconds
 class ModalInteractionTest {
 
     private data class ModalAndErrorInput(val target: Int, val unused: Any = Any())
+
+    @Test
+    fun `complete modal payload accepts an omitted middle empty carrier`() = runTest {
+        val submitted = mutableListOf<String>()
+        val runtime = MenuRuntime()
+        val form = runtime.registerModalMenu("partial") {
+            title("Form")
+            val values = List(3) { modalValue<String>("value$it") }
+            values.forEachIndexed { index, value -> label("Field $index") { textInput(value.bind()) } }
+            onSubmit { submitted += listOf(values[0].value(), values[2].value()) }
+        }
+        val rendered = runtime.create(form, testMenuContext())
+        val ids = rendered.componentTree.findAll(ICustomId::class.java).map { checkNotNull(it.customId) }
+        assertTrue(ids.all { it.startsWith('.') })
+        val event = rendered.modalEvent(linkedMapOf(ids[0] to "First", ids[2] to "Third"))
+
+        assertEquals(MenuResult.Unchanged, runtime.handleModal(rendered.id, testMenuContext(event)))
+        assertEquals(listOf("First", "Third"), submitted)
+    }
 
     @Test
     fun `standalone modal input and state survive restart without a host message`() = runTest {
@@ -131,10 +149,6 @@ class ModalInteractionTest {
             runtime.handleModal(frame.id, testMenuContext(frame.modalEvent(mapOf(ids[0] to "Alice", ids[1] to "wrong native input type"))))
         }
         assertIs<IllegalStateException>(failure.cause)
-        assertEquals(0, calls)
-        assertFailsWith<InvalidMenuState> {
-            runtime.handleModal(frame.id, testMenuContext(frame.modalEvent(mapOf(ids[0] to "Alice"))))
-        }
         assertEquals(0, calls)
     }
 

@@ -1,6 +1,5 @@
 package de.mineking.discord.menu.modal
 
-import de.mineking.discord.menu.internal.ComponentAction
 import de.mineking.discord.menu.internal.LookupTarget
 import de.mineking.discord.menu.internal.RenderPass
 import de.mineking.discord.menu.message.MessageRenderPass
@@ -12,5 +11,4 @@ internal class ModalRenderPass(
     inherited: MessageRenderPass? = null,
 ) : RenderPass(lookup, inherited) {
     var valueIndex = 0
-    val inputActions = mutableListOf<ComponentAction>()
 }

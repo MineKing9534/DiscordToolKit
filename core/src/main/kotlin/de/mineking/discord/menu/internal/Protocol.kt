@@ -3,7 +3,7 @@ package de.mineking.discord.menu.internal
 import de.mineking.discord.menu.runtime.InvalidMenuState
 import de.mineking.discord.menu.runtime.InvalidWireFormatVersion
 
-internal const val SnapshotProtocolVersion = 3
+internal const val SnapshotProtocolVersion = 5
 internal const val ComponentIdPrefix = "dk."
 internal const val ModalIdPrefix = "dm."
 

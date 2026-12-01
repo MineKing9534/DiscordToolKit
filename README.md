@@ -234,6 +234,8 @@ Menu `state` is **restart-persistent**: all persistent menu state is serialized 
 > [!IMPORTANT]
 > State is a small snapshot, not general-purpose storage. Discord limits each custom ID to **100 characters**. The runtime distributes the payload across available carriers, but protocol overhead and available components constrain capacity; oversized state throws `MenuStateTooLarge`.
 
+The current snapshot wire format is **v5**. Snapshots from older formats are rejected; reopen existing menus after upgrading across a wire-format change. Carrier counts are not stored: missing or extra empty carriers are accepted only when the complete payload remains available. Missing payload data, malformed fragments, and duplicate IDs still fail validation.
+
 Use state economically:
 
 - Store entity IDs, small selections, flags, counters, and page numbers—not entire entities, API responses, or large lists.
@@ -360,6 +362,46 @@ fun MenuRuntime.registerLifecycleCounter() = registerMessageMenu<Int>("lifecycle
 - State declarations also belong outside `renderOnly` so their handles can be restored during handling, even though state currently lacks the runtime guard that rejects action declarations there.
 
 `renderOrElse(default) { ... }` calculates a render-time value and returns `default` during handling. Unlike `renderOnly`, it also runs while reconstructing parents in the Render phase; its block has the same declaration restrictions. Use `initialize { ... }` for creation-only assignments to state already declared before that block, not for declaring new state.
+
+### Component presentation and IDs
+
+Use `withComponentTransformer` to apply presentation changes to components declared in a scope. For example, inside the counter menu, this renders its button as a primary button:
+
+```kotlin
+import de.mineking.discord.menu.components.ComponentTransformationMode
+import de.mineking.discord.menu.components.withComponentTransformer
+import net.dv8tion.jda.api.components.buttons.Button
+import net.dv8tion.jda.api.components.buttons.ButtonStyle
+
+// Inside the counter menu body, using its increment action:
+withComponentTransformer(
+    transform = { component ->
+        if (component is Button) component.withStyle(ButtonStyle.PRIMARY) else component
+    },
+    mode = ComponentTransformationMode.ParentFirst,
+) {
+    actionRow { button(increment, "+1") }
+}
+```
+
+Components are transformed **child-first**: a layout receives its already-transformed children. A transformer may change presentation, but must preserve the component type, numeric ID, custom ID, and the identities and order of its children. Each transformer in a composed chain is checked separately.
+
+When transformation scopes are nested, “parent” means the **outer scope's transformer**, not a parent layout. The mode determines which transformers run on each component:
+
+- `ParentFirst`: outer transformer, then local transformer.
+- `LocalFirst`: local transformer, then outer transformer.
+- `Replace`: local transformer only.
+
+These modes do not change the child-first traversal order.
+
+> [!NOTE]
+> Native JDA subtrees use JDA's replacement traversal. In JDA 6.5, it does not visit the input inside a native `Label`. Use the toolkit's `label { ... }` builder if that input needs transformation.
+
+Create interactive controls with action-bound builders such as `button(action, ...)`. Use `Action.None` when the control has no callback. The runtime supplies both the custom ID carrying state and the numeric ID identifying its action binding; transformers must leave both unchanged.
+
+Use the toolkit’s builders for both visual components (`text`, `separator`, layouts) and interactive controls. Use `component(nativeComponent)` when you need to insert a component created directly with JDA. It rejects components or descendants with non-null custom IDs; interactive controls must use action-bound builders.
+
+Normally, leave native numeric IDs unset. If supplied, they are preserved, but positive IDs must not collide with each other or with generated IDs.
 
 ### Implicit state keys
 

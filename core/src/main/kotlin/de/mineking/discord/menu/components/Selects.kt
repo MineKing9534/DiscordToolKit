@@ -7,7 +7,6 @@ import de.mineking.discord.menu.execution
 import de.mineking.discord.menu.internal.ActionSource
 import de.mineking.discord.menu.internal.ComponentAction
 import de.mineking.discord.menu.modal.ModalRenderPass
-import de.mineking.discord.menu.modal.modalActionComponent
 import de.mineking.discord.menu.runtime.MenuPhase
 import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.components.selections.EntitySelectMenu
@@ -49,30 +48,26 @@ private suspend fun ComponentScope<StringSelectMenu>.stringSelectComponent(
     val modal = execution().pass is ModalRenderPass
     if (modal && phase != MenuPhase.Render) return
     val resolvedDisabled = effectiveDisabled(disabled)
+
     val scope = StringSelectScope()
     content(scope)
     val options = scope.build()
+
     val empty = options.isEmpty()
     val resolved = if (empty && !modal) {
         1..1
     } else {
         range.resolveCountRange(if (modal && required) 1 else 0, minOf(options.size, SelectMenu.OPTIONS_MAX_AMOUNT))
     }
-    val build: (String) -> StringSelectMenu = { id ->
+
+    actionComponent(action) { id, uniqueId ->
         StringSelectMenu.create(id)
+            .setUniqueId(uniqueId)
             .addOptions(if (modal) options else options.ifEmpty { listOf(SelectOption.of("---", "---")) })
             .setPlaceholder(placeholder)
             .setRequiredRange(resolved.first, resolved.last)
             .apply { if (modal) setRequired(required) else setDisabled(empty || resolvedDisabled) }
             .build()
-    }
-    if (modal) {
-        modalActionComponent(
-            action,
-            build,
-        )
-    } else {
-        actionComponent(action, build)
     }
 }
 
@@ -89,7 +84,7 @@ fun <E : GenericInteractionCreateEvent, P> EntitySelectComponentScope<E>.entityS
 @OptIn(InternalDiscordToolKitApi::class)
 private fun ComponentScope<EntitySelectMenu>.entitySelectComponent(
     action: ComponentAction,
-    targets: Set<EntitySelectMenu.SelectTarget>,
+    targets: Set<SelectTarget>,
     placeholder: String?,
     range: ClosedRange<Int>,
     channelTypes: Set<ChannelType>,
@@ -100,21 +95,16 @@ private fun ComponentScope<EntitySelectMenu>.entitySelectComponent(
     if (modal && phase != MenuPhase.Render) return
     val resolvedDisabled = effectiveDisabled(disabled)
     val resolved = range.resolveCountRange(if (modal && required) 1 else 0, SelectMenu.OPTIONS_MAX_AMOUNT)
-    val build: (String) -> EntitySelectMenu = { id ->
-        EntitySelectMenu.create(id, targets).setPlaceholder(placeholder)
+
+    actionComponent(action) { id, uniqueId ->
+        EntitySelectMenu.create(id, targets)
+            .setUniqueId(uniqueId)
+            .setPlaceholder(placeholder)
             .setRequiredRange(resolved.first, resolved.last)
             .apply {
                 if (modal) setRequired(required) else setDisabled(resolvedDisabled)
                 if (channelTypes.isNotEmpty()) setChannelTypes(channelTypes)
             }.build()
-    }
-    if (modal) {
-        modalActionComponent(
-            action,
-            build,
-        )
-    } else {
-        actionComponent(action, build)
     }
 }
 

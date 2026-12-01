@@ -10,6 +10,7 @@ import de.mineking.discord.menu.components.withDisabled
 import de.mineking.discord.menu.message.components.actionRow
 import de.mineking.discord.menu.message.components.button
 import de.mineking.discord.menu.message.components.container
+import de.mineking.discord.menu.runtime.MenuExecutionException
 import de.mineking.discord.menu.runtime.MenuResult
 import de.mineking.discord.menu.runtime.MenuRuntime
 import de.mineking.discord.menu.state.state
@@ -17,6 +18,7 @@ import de.mineking.discord.test.menu.testMenuContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import net.dv8tion.jda.api.components.actionrow.ActionRow
 import net.dv8tion.jda.api.components.buttons.Button
 import net.dv8tion.jda.api.components.selections.StringSelectMenu
 import net.dv8tion.jda.api.components.textdisplay.TextDisplay
@@ -26,6 +28,7 @@ import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -69,6 +72,60 @@ class ComponentContextTest {
 }
 
 class ComponentTransformationTest {
+    @Test
+    fun `native children transform once before a replacement parent and siblings keep their scope`() = runTest {
+        val visited = mutableListOf<String>()
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("native-transform") {
+            withComponentTransformer({ component ->
+                when (component) {
+                    is Button -> {
+                        visited += component.label
+                        component.withLabel(component.label + " transformed")
+                    }
+                    is ActionRow -> {
+                        visited += ComponentTree.of(listOf(component)).findAll(Button::class.java).single().label
+                        component.withComponents(component.components)
+                    }
+                    else -> component
+                }
+            }, ComponentTransformationMode.Replace) {
+                component(ActionRow.of(Button.link("https://example.com", "Native")))
+                actionRow { button(Action.None, "DSL") }
+            }
+            actionRow { button(Action.None, "Outside") }
+        }
+        val message = runtime.create(menu, testMenuContext())
+        assertEquals(listOf("Native", "Native transformed", "DSL", "DSL transformed"), visited)
+        assertEquals(
+            listOf("Native transformed", "DSL transformed", "Outside"),
+            MessageComponentTree.of(message.components).findAll(Button::class.java).map { it.label },
+        )
+    }
+
+    @Test
+    fun `transformers cannot replace numeric or custom IDs`() = runTest {
+        for (numeric in listOf(false, true)) {
+            val runtime = MenuRuntime()
+            val menu = runtime.registerMessageMenu("readonly-ids") {
+                withComponentTransformer({ component ->
+                    if (component is Button) {
+                        if (numeric) component.withUniqueId(component.uniqueId + 1) else component.withCustomId("changed")
+                    } else {
+                        component
+                    }
+                }, ComponentTransformationMode.Replace) {
+                    actionRow { button(Action.None, "Bound") }
+                }
+            }
+            val error = assertFailsWith<MenuExecutionException> { runtime.create(menu, testMenuContext()) }
+            assertEquals(
+                if (numeric) "Component transformations must preserve numeric IDs" else "Component transformations must preserve custom IDs",
+                assertIs<IllegalArgumentException>(error.cause).message,
+            )
+        }
+    }
+
     @Test
     fun `composition modes select parent first local first or replacement and siblings restore`() = runTest {
         val parentInputs = mutableListOf<String>()

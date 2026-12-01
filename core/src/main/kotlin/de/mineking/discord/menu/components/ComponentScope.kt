@@ -1,9 +1,6 @@
-@file:OptIn(kotlin.experimental.ExperimentalTypeInference::class)
-
 package de.mineking.discord.menu.components
 
 import de.mineking.discord.InternalDiscordToolKitApi
-import de.mineking.discord.menu.Action
 import de.mineking.discord.menu.DeclarationScope
 import de.mineking.discord.menu.ExecutionScope
 import de.mineking.discord.menu.MenuDsl
@@ -12,7 +9,6 @@ import de.mineking.discord.menu.internal.ActionOwner
 import de.mineking.discord.menu.internal.ComponentAction
 import de.mineking.discord.menu.internal.RenderPass
 import de.mineking.discord.menu.message.MessageRenderPass
-import de.mineking.discord.menu.message.components.MessageComponentScope
 import de.mineking.discord.menu.modal.ModalRenderPass
 import de.mineking.discord.menu.runtime.MenuContext
 import de.mineking.discord.menu.runtime.MenuErrorStage
@@ -21,13 +17,7 @@ import de.mineking.discord.menu.runtime.duringMenuExecution
 import de.mineking.discord.menu.state.StateTransaction
 import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.components.attribute.ICustomId
-import net.dv8tion.jda.api.components.buttons.Button
-import net.dv8tion.jda.api.components.selections.EntitySelectMenu
-import net.dv8tion.jda.api.components.selections.StringSelectMenu
 import net.dv8tion.jda.api.components.tree.ComponentTree
-import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent
-import net.dv8tion.jda.api.events.interaction.component.EntitySelectInteractionEvent
-import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent
 
 /**
  * A consumer of exactly the JDA component type allowed by its parent.
@@ -35,31 +25,13 @@ import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionE
  */
 @MenuDsl
 interface ComponentScope<in C : Component> : DeclarationScope {
+    /** Adds a native tree without custom IDs; interactive controls must use action-bound builders. */
     fun component(component: C)
+
+    /** Internal declaration sink used by component and layout builders. */
+    @InternalDiscordToolKitApi
+    fun append(node: ComponentNode<C>)
 }
-
-internal data class IndexedAction(val index: Int, val reference: ComponentAction)
-
-internal class ComponentNode<out C : Component>(
-    val componentCount: Int,
-    val actions: List<IndexedAction>,
-    /** Children belong to this native tree rather than separately captured render nodes. */
-    val isRawTree: Boolean = false,
-    val build: (Iterator<String>) -> C,
-)
-
-/** Child-first positions match JDA's layout traversal, with the parent occupying the final slot. */
-internal fun indexedActions(nodes: List<ComponentNode<*>>): List<IndexedAction> {
-    var offset = 0
-    return nodes.flatMap { node ->
-        node.actions.map { IndexedAction(offset + it.index, it.reference) }.also { offset += node.componentCount }
-    }
-}
-
-internal fun <C : Component> compositeNode(
-    children: List<ComponentNode<*>>,
-    build: (Iterator<String>) -> C,
-): ComponentNode<C> = ComponentNode(1 + children.sumOf { it.componentCount }, indexedActions(children), build = build)
 
 open class ComponentBuilder<C : Component> internal constructor(
     transaction: StateTransaction,
@@ -72,20 +44,18 @@ open class ComponentBuilder<C : Component> internal constructor(
     ComponentScope<C> {
     internal val nodes = mutableListOf<ComponentNode<C>>()
 
+    @OptIn(InternalDiscordToolKitApi::class)
     final override fun component(component: C) {
         if (phase != MenuPhase.Render) return
-        if (pass !is ModalRenderPass) {
-            require(ComponentTree.of(listOf(component)).findAll(ICustomId::class.java).none { it.customId != null }) {
-                "Interactive components must be bound to an action"
-            }
+        require(ComponentTree.of(listOf(component)).findAll(ICustomId::class.java).none { it.customId != null }) {
+            "Interactive components must be bound to an action"
         }
-        append(
-            ComponentNode(
-                ComponentTree.of(listOf(component)).findAll(Component::class.java).size,
-                emptyList(),
-                isRawTree = true,
-            ) { component },
-        )
+        append(ComponentNode.raw(component, componentContext[ComponentContextKeys.Transformer]))
+    }
+
+    @InternalDiscordToolKitApi
+    final override fun append(node: ComponentNode<C>) {
+        if (phase == MenuPhase.Render) nodes += node
     }
 }
 
@@ -100,62 +70,45 @@ internal suspend fun <T> ComponentBuilder<*>.collectContent(block: suspend () ->
     return duringMenuExecution(checkNotNull(current.menu), stage, environment = this, block = block)
 }
 
-/** Typed escape hatches preserve the relationship between a control and its interaction event. */
-@OverloadResolutionByLambdaReturnType
-@JvmName("buttonComponent")
-fun ComponentScope<Button>.component(action: Action<ButtonInteractionEvent, Unit>, build: (customId: String) -> Button) =
-    actionComponent(action.component(), build)
-
-@OverloadResolutionByLambdaReturnType
-@JvmName("stringSelectComponent")
-fun MessageComponentScope<StringSelectMenu>.component(
-    action: Action<StringSelectInteractionEvent, Unit>,
-    build: (customId: String) -> StringSelectMenu,
-) = actionComponent(action.component(), build)
-
-@OverloadResolutionByLambdaReturnType
-@JvmName("entitySelectComponent")
-fun MessageComponentScope<EntitySelectMenu>.component(
-    action: Action<EntitySelectInteractionEvent, Unit>,
-    build: (customId: String) -> EntitySelectMenu,
-) = actionComponent(action.component(), build)
-
 @OptIn(InternalDiscordToolKitApi::class)
-internal fun <C : Component> ComponentScope<C>.actionComponent(action: ComponentAction, build: (customId: String) -> C) {
+internal fun <C : Component> ComponentScope<C>.actionComponent(
+    action: ComponentAction,
+    build: (customId: String, uniqueId: Int) -> C,
+) {
     val scope = execution()
-    check(scope.pass !is ModalRenderPass) { "Modal fields use field keys, not component action bindings" }
     val renderPass = scope.pass
     if (renderPass is MessageRenderPass && renderPass.globalActionsOnly) {
         check(action.isGlobal || action.hash == 0) { "Reply helpers only support runtime-owned global actions" }
     }
     action.definition?.owner?.let { ActionOwner.Local(scope).accepts(it) }
 
+    if (phase != MenuPhase.Render) return
     append(
-        ComponentNode(1, listOf(IndexedAction(1, action))) { ids ->
-            val id = ids.next()
-            build(id).also { component ->
-                require(component is ICustomId && component.customId == id) {
-                    "A custom component factory must use the supplied custom ID"
-                }
-                require(ComponentTree.of(listOf(component)).findAll(Component::class.java).size == 1) {
-                    "Action-bound factories must return a single interactive component; compose layouts with DSL builders"
-                }
-            }
+        ComponentNode(emptyList(), action, componentContext[ComponentContextKeys.Transformer]) { _, id ->
+            val identity = checkNotNull(id)
+            build(identity.customId, identity.uniqueId)
         },
     )
 }
 
-@Suppress("UNCHECKED_CAST")
-internal fun <C : Component> ComponentScope<C>.append(node: ComponentNode<C>) {
+@OptIn(InternalDiscordToolKitApi::class)
+internal fun <C : Component> ComponentScope<C>.append(
+    children: List<ComponentNode<*>> = emptyList(),
+    build: (List<Component>) -> C,
+) {
     if (phase != MenuPhase.Render) return
-    val transform = componentContext[ComponentContextKeys.Transformer]
-    val rendered = ComponentNode(node.componentCount, node.actions) { ids ->
-        val component = node.build(ids)
-        if (node.isRawTree) {
-            transformComponentTree(component, transform) as C
-        } else {
-            transformComponent(component, transform) as C
-        }
-    }
-    (this as ComponentBuilder<C>).nodes += rendered
+    append(
+        ComponentNode(children.toList(), null, componentContext[ComponentContextKeys.Transformer]) { components, _ ->
+            build(components)
+        },
+    )
+}
+
+/** Layout factories receive their own typed, already-built children, never an ID iterator. */
+internal fun <C : Component, D : Component> ComponentScope<C>.appendLayout(
+    children: List<ComponentNode<D>>,
+    build: (List<D>) -> C,
+) = append(children) { components ->
+    @Suppress("UNCHECKED_CAST")
+    build(components as List<D>)
 }
