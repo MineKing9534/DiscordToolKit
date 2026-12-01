@@ -4,10 +4,10 @@ import de.mineking.discord.InternalDiscordToolKitApi
 import de.mineking.discord.menu.Action
 import de.mineking.discord.menu.MenuDsl
 import de.mineking.discord.menu.components.ComponentScope
+import de.mineking.discord.menu.components.actionComponent
 import de.mineking.discord.menu.components.resolveCountRange
 import de.mineking.discord.menu.internal.ActionSource
 import de.mineking.discord.menu.internal.ComponentAction
-import de.mineking.discord.menu.modal.modalActionComponent
 import de.mineking.discord.menu.runtime.MenuPhase
 import net.dv8tion.jda.api.components.checkbox.Checkbox
 import net.dv8tion.jda.api.components.checkboxgroup.CheckboxGroup
@@ -50,8 +50,8 @@ class GroupOptionScope internal constructor() {
 }
 
 fun ComponentScope<Checkbox>.checkbox(action: Action<ModalInteractionEvent, Boolean>, checked: Boolean = false) {
-    modalActionComponent(action.component(ActionSource.Boolean)) { id ->
-        Checkbox.of(id, checked)
+    actionComponent(action.component(ActionSource.Boolean)) { id, uniqueId ->
+        Checkbox.of(id, checked).withUniqueId(uniqueId)
     }
 }
 
@@ -91,10 +91,13 @@ private fun ComponentScope<CheckboxGroup>.appendCheckboxGroup(
 ) {
     if (phase != MenuPhase.Render) return
     val resolved = range.resolveCountRange(if (required) 1 else 0, minOf(options.size, CheckboxGroup.OPTIONS_MAX_AMOUNT))
-    modalActionComponent(
-        action,
-    ) { id ->
-        CheckboxGroup.create(id).addOptions(options).setRequiredRange(resolved.first, resolved.last).setRequired(required).build()
+    actionComponent(action) { id, uniqueId ->
+        CheckboxGroup.create(id)
+            .setUniqueId(uniqueId)
+            .addOptions(options)
+            .setRequiredRange(resolved.first, resolved.last)
+            .setRequired(required)
+            .build()
     }
 }
 
@@ -118,7 +121,11 @@ private suspend fun ComponentScope<RadioGroup>.actionRadioGroup(
     val scope = GroupOptionScope()
     content(scope)
     val options = scope.buildRadioOptions()
-    modalActionComponent(
-        action,
-    ) { id -> RadioGroup.create(id).addOptions(options).setRequired(required).build() }
+    actionComponent(action) { id, uniqueId ->
+        RadioGroup.create(id)
+            .setUniqueId(uniqueId)
+            .addOptions(options)
+            .setRequired(required)
+            .build()
+    }
 }

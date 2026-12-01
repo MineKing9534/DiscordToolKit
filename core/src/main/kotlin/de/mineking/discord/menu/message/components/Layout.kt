@@ -2,7 +2,7 @@ package de.mineking.discord.menu.message.components
 
 import de.mineking.discord.menu.components.ComponentScope
 import de.mineking.discord.menu.components.append
-import de.mineking.discord.menu.components.compositeNode
+import de.mineking.discord.menu.components.appendLayout
 import net.dv8tion.jda.api.components.actionrow.ActionRow
 import net.dv8tion.jda.api.components.actionrow.ActionRowChildComponent
 import net.dv8tion.jda.api.components.container.Container
@@ -17,11 +17,7 @@ suspend fun <R> ComponentScope<ActionRow>.actionRow(
     content: suspend MessageComponentScope<ActionRowChildComponent>.() -> R,
 ): R {
     val (children, result) = collectMessage(content)
-    append(
-        compositeNode(children.nodes) { ids ->
-            ActionRow.of(children.nodes.map { it.build(ids) })
-        },
-    )
+    appendLayout(children.nodes) { ActionRow.of(it) }
     return result
 }
 
@@ -32,13 +28,9 @@ suspend fun <R> ComponentScope<Container>.container(
     content: suspend MessageComponentScope<ContainerChildComponent>.() -> R,
 ): R {
     val (children, result) = collectMessage(content)
-    append(
-        compositeNode(children.nodes) { ids ->
-            Container.of(children.nodes.map { it.build(ids) })
-                .withAccentColor(accentColor)
-                .withSpoiler(spoiler)
-        },
-    )
+    appendLayout(children.nodes) {
+        Container.of(it).withAccentColor(accentColor).withSpoiler(spoiler)
+    }
     return result
 }
 
@@ -49,14 +41,12 @@ suspend fun <R> ComponentScope<Section>.section(
 ): R {
     val (accessoryScope, _) = collectMessage(accessory)
     val (contentScope, result) = collectMessage(content)
-    append(
-        compositeNode(contentScope.nodes + accessoryScope.nodes) { ids ->
-            require(accessoryScope.nodes.size == 1) { "A section requires exactly one accessory" }
-            val builtContent = contentScope.nodes.map { it.build(ids) }
-            val builtAccessory = accessoryScope.nodes.single().build(ids)
-            Section.of(builtAccessory, builtContent)
-        },
-    )
+    val contentCount = contentScope.nodes.size
+    append(contentScope.nodes + accessoryScope.nodes) { children ->
+        require(accessoryScope.nodes.size == 1) { "A section requires exactly one accessory" }
+        val builtContent = children.take(contentCount).map { it as SectionContentComponent }
+        Section.of(children.last() as SectionAccessoryComponent, builtContent)
+    }
     return result
 }
 

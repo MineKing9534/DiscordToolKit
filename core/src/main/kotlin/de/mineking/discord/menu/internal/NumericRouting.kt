@@ -28,6 +28,7 @@ internal fun decodeDefer(code: Int): Defer = when (code) {
     else -> throw InvalidMenuState("Invalid defer mode")
 }
 
+/** Routing carried by a numeric component ID, independently of the snapshot in custom IDs. */
 internal data class ComponentRoute(val actionHash: Int, val defer: Defer, val index: Int, val global: Boolean = false) {
     init {
         require(actionHash in 0..MaxActionHash) { "Action hashes must fit in 22 bits" }
@@ -48,6 +49,23 @@ internal fun decodeComponentRoute(uniqueId: Int): ComponentRoute {
     val defer = decodeDefer((uniqueId ushr IndexBits) and DeferMask)
     if (hash == 0 && global) throw InvalidMenuState("An inert component cannot be global")
     return ComponentRoute(hash, defer, index, global)
+}
+
+internal fun validateComponentRoutes(routes: List<ComponentRoute>, modal: Boolean = false) {
+    if (routes.size > MaxComponentCount || routes.map { it.index }.distinct().size != routes.size) {
+        throw InvalidMenuState("Excessive or duplicate component indices")
+    }
+    if (modal) {
+        if (routes.any { it.defer != Defer.None }) throw InvalidMenuState("Invalid modal field routes")
+    } else if (routes.any { it.actionHash == 0 && it.defer != Defer.Edit }) {
+        throw InvalidMenuState("Inert message controls must defer an edit")
+    }
+}
+
+internal fun validateActionBindings(arguments: Map<Int, ByteArray>, componentIndices: Set<Int>) {
+    if (arguments.size > 1024 || arguments.keys.any { it !in componentIndices }) {
+        throw InvalidMenuState("Action parameters reference an invalid component")
+    }
 }
 
 internal fun actionHash(key: String): Int {

@@ -419,6 +419,6 @@ class ValueFormatTest {
     fun `legacy enum strings are rejected with the new snapshot protocol`() {
         val bytes = Cbor.encodeToByteArray(Choice.serializer(), Choice.FIRST)
         assertFailsWith<SerializationException> { valueFormat.decodeFromByteArray(Choice.serializer(), bytes) }
-        assertEquals(3, SnapshotProtocolVersion)
+        assertEquals(5, SnapshotProtocolVersion)
     }
 }

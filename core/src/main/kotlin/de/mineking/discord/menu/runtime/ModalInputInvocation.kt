@@ -29,7 +29,7 @@ internal suspend fun prepareModalInputs(
     val event = context.interaction as? ModalInteractionEvent ?: invalidModalInput("Modal inputs require a ModalInteractionEvent")
     val fields = event.values
     val inputs = fields.map { scope.transaction.runtime.codec.route(it.uniqueId) to it }
-    if (inputs.size != count || inputs.map { it.first.index }.toSet() != (1..count).toSet()) {
+    if (inputs.size != count || inputs.map { it.first.index }.toSet().size != inputs.size) {
         invalidModalInput("Missing or duplicate modal input")
     }
     return inputs.sortedBy { it.first.index }.mapNotNull { (binding, mapping) ->

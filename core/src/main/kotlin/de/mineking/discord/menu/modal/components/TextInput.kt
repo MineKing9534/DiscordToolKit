@@ -2,9 +2,9 @@ package de.mineking.discord.menu.modal.components
 
 import de.mineking.discord.menu.Action
 import de.mineking.discord.menu.components.ComponentScope
+import de.mineking.discord.menu.components.actionComponent
 import de.mineking.discord.menu.internal.ActionSource
 import de.mineking.discord.menu.internal.ComponentAction
-import de.mineking.discord.menu.modal.modalActionComponent
 import net.dv8tion.jda.api.components.textinput.TextInput
 import net.dv8tion.jda.api.components.textinput.TextInputStyle
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent
@@ -37,13 +37,13 @@ private fun ComponentScope<TextInput>.actionTextInput(
     minLength: Int?,
     maxLength: Int?,
     placeholder: String?,
-) = modalActionComponent(
-    action,
-) { id ->
-    TextInput.create(id, style).setRequired(required).apply {
-        if (!value.isNullOrBlank()) setValue(value)
-        if (minLength != null) setMinLength(minLength)
-        if (maxLength != null) setMaxLength(maxLength)
-        if (placeholder != null) setPlaceholder(placeholder)
-    }.build()
+) = actionComponent(action) { id, uniqueId ->
+    TextInput.create(id, style)
+        .setUniqueId(uniqueId)
+        .setRequired(required).apply {
+            if (!value.isNullOrBlank()) setValue(value)
+            if (minLength != null) setMinLength(minLength)
+            if (maxLength != null) setMaxLength(maxLength)
+            if (placeholder != null) setPlaceholder(placeholder)
+        }.build()
 }

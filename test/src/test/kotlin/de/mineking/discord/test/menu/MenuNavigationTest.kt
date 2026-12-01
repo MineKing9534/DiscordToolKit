@@ -108,17 +108,23 @@ class MenuNavigationTest {
         }
         val first = MenuRuntime()
         val root = first.create(first.definition(), testMenuContext())
+        assertEquals(listOf(1), root.componentIds.map { it.uniqueId and 0x3F })
         val edit = assertIs<MenuResult.ReplyMenu>(first.nestedMenuClick(root)).message
         assertEquals(listOf("Edit:42"), edit.nestedMenuTexts())
+        // Reconstructing ancestors must not carry their registration counters into the child pass.
+        assertEquals(listOf(1, 2), edit.componentIds.map { it.uniqueId and 0x3F })
 
         val restarted = MenuRuntime()
         restarted.definition()
         val details = assertIs<MenuResult.ReplyMenu>(restarted.nestedMenuClick(edit)).message
         assertEquals(listOf("Details:42"), details.nestedMenuTexts())
+        assertEquals(listOf(1), details.componentIds.map { it.uniqueId and 0x3F })
         val restoredEdit = assertIs<MenuResult.ReplyMenu>(restarted.nestedMenuClick(details)).message
         assertEquals(listOf("Edit:42"), restoredEdit.nestedMenuTexts())
+        assertEquals(edit.componentIds.map { it.uniqueId }, restoredEdit.componentIds.map { it.uniqueId })
         val restoredRoot = assertIs<MenuResult.ReplyMenu>(restarted.nestedMenuClick(restoredEdit, 1)).message
         assertEquals(listOf("Root"), restoredRoot.nestedMenuTexts())
+        assertEquals(root.componentIds.map { it.uniqueId }, restoredRoot.componentIds.map { it.uniqueId })
     }
 
     @Test
