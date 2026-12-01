@@ -77,7 +77,7 @@ class MenuStateTest {
                     AtomicInteger()
                 }
                 val increment = action("increment") {
-                    assertSame(counter, memory(counterKey) { error("Already initialized") })
+                    assertSame(counter, memory[counterKey])
                     counter.incrementAndGet()
                     count++
                 }

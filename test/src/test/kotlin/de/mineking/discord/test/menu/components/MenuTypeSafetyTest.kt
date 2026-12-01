@@ -47,6 +47,54 @@ class ScopeTypeSafetyTest {
     }
 }
 
+class StorageTypeSafetyTest {
+    @Test
+    fun `declarations initialize stores and actions have typed read write access`() {
+        val (result, diagnostics) = compileMenuConsumer(
+            """
+            fun <K, T> replace(store: Store<K>, key: StoreKey<T, K>, value: T): T? {
+                store[key] = value
+                return store.getOrNull(key)
+            }
+            val runtimeKey = MemoryKey<Int>(MemoryScope.Menu)
+            val transactionKey = CacheKey<String?>()
+            memory(runtimeKey) { 0 }
+            cache(transactionKey) { null }
+            val runtimeStore: Store<MemoryKey<*>> = memory
+            val transactionStore: Store<CacheKey<*>> = cache
+            action("stores") {
+                val count: Int = memory[runtimeKey]
+                val value: String? = cache[transactionKey]
+                val updated: Int? = replace(runtimeStore, runtimeKey, count + 1)
+                val cached: String? = replace(transactionStore, transactionKey, value)
+                val present: Boolean = runtimeKey in memory && transactionKey in cache
+                memory.remove(runtimeKey)
+                cache.remove(transactionKey)
+            }
+            """.trimIndent(),
+        )
+        assertEquals(ExitCode.OK, result, diagnostics)
+    }
+
+    @Test
+    fun `actions cannot initialize stores and stores reject incompatible keys and values`() {
+        val invalidBodies = listOf(
+            """action("bad") { memory(MemoryKey<Int>(MemoryScope.Menu)) { 0 } }""",
+            """action("bad") { cache(CacheKey<Int>()) { 0 } }""",
+            """memory[MemoryKey<Int>(MemoryScope.Menu)] = "wrong";""",
+            """cache[CacheKey<Int>()] = "wrong";""",
+            """val value = memory[CacheKey<Int>()]""",
+            """val value = cache[MemoryKey<Int>(MemoryScope.Menu)]""",
+            """val value = memory.getOrNull(CacheKey<Int>())""",
+            """val key: StoreKey<Any, CacheKey<*>> = CacheKey<Int>()""",
+        )
+        for (body in invalidBodies) {
+            val (result, diagnostics) = compileMenuConsumer(body)
+            assertEquals(ExitCode.COMPILATION_ERROR, result, "$body\n$diagnostics")
+        }
+    }
+}
+
 class ModalTypeSafetyTest {
     @Test
     fun `modal submissions expose typed field values`() {

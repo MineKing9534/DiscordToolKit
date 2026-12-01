@@ -241,7 +241,7 @@ Use state economically:
 - Store entity IDs, small selections, flags, counters, and page numbers—not entire entities, API responses, or large lists.
 - Resolve an entity by ID during rendering; load large data from your database or service. Keep durable business data there, rather than treating a message snapshot as its authoritative record.
 - Store a page/filter and query the current results instead of serializing every result. Keep bound action arguments small too; those also travel in interaction IDs.
-- Use `remember` for transaction-local work and `memory` for optional runtime caches, not as replacements for durable storage.
+- Use `cache` for transaction-local work and `memory` for optional runtime storage, not as replacements for durable storage.
 
 > [!WARNING]
 > State is not signed or encrypted. Do not put secrets in it or treat a stored entity ID as proof of authorization; recheck access when resolving it.
@@ -249,11 +249,10 @@ Use state economically:
 For example, this menu stores only a `Long` ID and fetches the entity for presentation. Supply your application's repository lookup as `fetchEntity`:
 
 ```kotlin
-import de.mineking.discord.menu.RememberKey
 import de.mineking.discord.menu.components.text
-import de.mineking.discord.menu.remember
 import de.mineking.discord.menu.renderOnly
 import de.mineking.discord.menu.runtime.MenuRuntime
+import de.mineking.discord.menu.state.CacheKey
 import de.mineking.discord.menu.state.state
 
 data class Entity(val id: Long, val name: String)
@@ -262,12 +261,12 @@ fun registerEntityMenu(
     runtime: MenuRuntime,
     fetchEntity: suspend (Long) -> Entity,
 ) = run {
-    val entityKey = RememberKey<Entity>()
+    val entityKey = CacheKey<Entity>()
 
     runtime.registerMessageMenu<Long>("entity") {
         val entityId by state("entityId", fromInput { input })
         renderOnly {
-            val entity = remember(entityKey) { fetchEntity(entityId) }
+            val entity = cache(entityKey) { fetchEntity(entityId) }
             text(entity.name)
         }
     }
@@ -276,23 +275,35 @@ fun registerEntityMenu(
 
 The entity needs no state serializer because it is never put in persistent state. Handle missing/deleted entities and access checks in your lookup. Render-time fetching keeps the lookup out of action reconstruction.
 
-### Memory and `remember`
+### Memory and transaction cache
 
 | API | Lifetime | Typical use |
 | --- | --- | --- |
 | `state` | Serialized snapshot carried by Discord interactions; survives bot restarts. | Small menu values needed by future interactions. |
-| `remember` | One execution transaction, including reconstruction, callback, and final render. | Reusing a lookup or calculation within that transaction. |
-| `memory` | The lifetime of one `MenuRuntime`; lost on restart or runtime replacement. | Shared runtime caches or services. |
+| `cache` | One execution transaction, including reconstruction, callback, and final render. | Reusing a lookup or calculation within that transaction. |
+| `memory` | The lifetime of one `MenuRuntime`; lost on restart or runtime replacement. | Shared runtime values or services. |
 
-**`remember`** takes an identity-based `RememberKey<T>` and a suspending initializer. Declare the key outside the repeatable menu body, as in the entity example. Reusing that key at the same menu and `key(...)` path reuses the value for the transaction; a new interaction starts a new cache. Creating a fresh key for each call defeats memoization.
+Every `MenuScope`, including action callbacks, exposes `memory` and `cache` stores. Use `store[key]` to read, `store[key] = value` to replace, `key in store` to check presence, and `store.remove(key)` to remove. Reading an absent key throws; a stored nullable value may be null. `store.getOrNull(key)` returns null for either case. A store view retains the menu and key path where it was obtained. Writes require an active declaration or action body.
 
-The entity example initializes its remembered value inside `renderOnly`, so it is **not available to action callbacks during handling**. If an action needs that value, call `remember(entityKey) { ... }` outside `renderOnly`, before declaring the action. In the callback, use `rememberedValue(entityKey)` at the same key path. `rememberValue(entityKey, value)` replaces the cached value, and `invalidateRememberedValue(entityKey)` makes the next `remember` call recompute it. Invalidate or replace it when its dependencies change; the cache key does not automatically include an entity ID or other input.
+Both stores implement `Store<K>` and their keys implement `StoreKey<T, K>`, with `K` identifying the key family (`MemoryKey<*>` or `CacheKey<*>`). Shared utilities can use these interfaces without losing the key's value type or allowing cache keys in memory stores.
 
-**`memory`** takes a stable `MemoryKey<T>` with an explicit sharing scope:
+Only declaration scopes have initializer helpers: `memory(key) { ... }` initializes runtime memory atomically and supports suspension; `cache(key) { ... }` initializes transaction-local values and supports suspension. Both reuse existing values, including null, and retry after initializer failure. Cache initialization is intended for sequential declarations, not concurrent single-flight loading. Actions read or write through the properties instead of invoking initializer helpers.
+
+**`cache`** uses identity-based `CacheKey<T>` keys. Declare the key outside the repeatable menu body, as in the entity example. Its scope controls sharing within the transaction:
+
+- `CacheScope.Key` (default): one entry per declaring menu and explicit `key(...)` path.
+- `CacheScope.Menu`: one entry per declaring menu, across its key paths; nested menus are separate.
+- `CacheScope.Transaction`: one entry shared across all menus and key paths in the same transaction.
+
+For example, `CacheKey<Entity>(CacheScope.Transaction)` shares a lookup across parent/child reconstruction. All scopes remain transaction-local: a new transaction starts a new cache. Creating a fresh key creates a separate entry.
+
+The entity example initializes its cached value inside `renderOnly`, so it is **not available to action callbacks during handling**. If an action needs it, call `cache(entityKey) { ... }` outside `renderOnly`, before declaring the action, then read `cache[entityKey]` in the callback at the same key path. Use `cache[entityKey] = value` to replace it or `cache.remove(entityKey)` to make the next declaration-time initializer recompute it. Invalidate or replace it when its dependencies change; the key does not automatically include an entity ID or other input.
+
+**`memory`** uses a stable `MemoryKey<T>` with a sharing scope:
 
 - `MemoryScope.Runtime`: shared across every menu and key path in the runtime.
 - `MemoryScope.Menu`: shared within one declaring menu, across its key paths; nested menus are separate.
-- `MemoryScope.Key`: shared within one declaring menu and explicit `key(...)` path. Layout nesting does not introduce a key scope.
+- `MemoryScope.Key` (default): shared within one declaring menu and explicit `key(...)` path. Layout nesting does not introduce a key scope.
 
 > [!WARNING]
 > No memory scope is per-message or per-user. Two messages for the same menu/path can share the same memory entry. Use an explicit ID-indexed map when that distinction matters, and provide eviction/invalidation for caches.
@@ -308,17 +319,18 @@ import java.util.concurrent.atomic.AtomicInteger
 private val clickCountKey = MemoryKey<AtomicInteger>(MemoryScope.Runtime)
 
 // Inside a menu body, outside renderOnly:
+memory(clickCountKey) { AtomicInteger() }
 val recordClick = action("record-click") {
-    memory(clickCountKey) { AtomicInteger() }.incrementAndGet()
+    memory[clickCountKey].incrementAndGet()
     rerender()
 }
 renderOnly {
-    text("Runtime clicks: ${memory(clickCountKey) { AtomicInteger() }.get()}")
+    text("Runtime clicks: ${memory[clickCountKey].get()}")
     actionRow { button(recordClick, "Record click") }
 }
 ```
 
-The initializer is synchronous and atomic, but mutable values still need their own concurrency safety. Neither memory changes nor remembered-value changes automatically request a rerender; the example calls `rerender()` explicitly. Runtime memory has no built-in TTL, eviction, or size limit, and is not restart-persistent.
+The initializer may suspend and is atomic per memory key, but mutable values still need their own concurrency safety. Neither memory nor cache changes automatically request a rerender; the example calls `rerender()` explicitly. Runtime memory has no built-in TTL, eviction, or size limit, and is not restart-persistent.
 
 ### Menu lifecycle and `renderOnly`
 

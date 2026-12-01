@@ -5,16 +5,18 @@ import de.mineking.discord.interaction.InteractionScope
 import de.mineking.discord.menu.components.ComponentBuilder
 import de.mineking.discord.menu.components.ComponentContext
 import de.mineking.discord.menu.internal.RenderPass
+import de.mineking.discord.menu.runtime.ActionExecution
 import de.mineking.discord.menu.runtime.InvalidMenuState
 import de.mineking.discord.menu.runtime.MenuContext
 import de.mineking.discord.menu.runtime.MenuPhase
-import de.mineking.discord.menu.state.MemoryKey
+import de.mineking.discord.menu.state.CacheStore
+import de.mineking.discord.menu.state.MemoryStore
 import de.mineking.discord.menu.state.StateTransaction
 import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.interactions.Interaction
 
-/** Context, memoization and runtime memory shared by builders and action handlers. */
+/** Context, transaction-local cache and runtime memory shared by builders and action handlers. */
 @MenuDsl
 interface MenuScope : MenuEnvironment {
     val phase: MenuPhase
@@ -22,41 +24,12 @@ interface MenuScope : MenuEnvironment {
 
     override fun requireInteraction(): Interaction
 
-    /** Reads the key's value initialized by [remember] or written by [rememberValue]; throws if absent. */
-    fun <T> rememberedValue(key: RememberKey<T>): T
+    /** Runtime-owned values, shared according to each key's MemoryScope. */
+    val memory: MemoryStore
 
-    /** Replaces the key's value for the rest of this execution transaction, including its final render. */
-    fun <T> rememberValue(key: RememberKey<T>, value: T)
-
-    /**
-     * Removes the cached value in this menu and scope. The next [remember] call runs its initializer again.
-     * Missing keys are ignored. Does not request a rerender.
-     */
-    fun invalidateRememberedValue(key: RememberKey<*>)
-
-    /**
-     * Gets runtime-owned memory with explicit sharing. Successful initialization is atomic, including null values.
-     * Initializers are synchronous; exceptions are not cached. Mutations do not persist or request a rerender.
-     * Mutable values must provide their own concurrency safety.
-     */
-    fun <T> memory(key: MemoryKey<T>, initial: () -> T): T
+    /** Transaction-local values, shared according to each key's CacheScope. */
+    val cache: CacheStore
 }
-
-/**
- * A typed, identity-based key for values cached within one menu execution transaction and scope.
- * Reuse the same instance across declarations and action handlers, including reconstruction and rerendering.
- * Creating a new key creates a separate cache entry, even when its value type is the same.
- */
-class RememberKey<T>
-
-internal data class RememberAddress(val menuId: String, val path: List<String>, val key: RememberKey<*>)
-
-/** Initializes a value once per key and transaction. Available in menu declarations, not action handlers. */
-@OptIn(InternalDiscordToolKitApi::class)
-suspend fun <T> DeclarationScope.remember(
-    key: RememberKey<T>,
-    block: suspend () -> T,
-): T = execution().rememberInternal(key, block)
 
 open class ExecutionScope internal constructor(
     internal val transaction: StateTransaction,
@@ -76,36 +49,17 @@ open class ExecutionScope internal constructor(
         return (path + key).joinToString("/")
     }
 
-    /** Cached only for this interaction, including its callback and final render. */
-    @Suppress("UNCHECKED_CAST")
-    internal suspend fun <T> rememberInternal(key: RememberKey<T>, block: suspend () -> T): T {
-        val address = RememberAddress(memoryMenuId, path.toList(), key)
-        if (address in transaction.remembered) return transaction.remembered[address] as T
-        return block().also { transaction.remembered[address] = it }
+    internal open fun checkMutation() {
+        check(ActionExecution.allows(transaction, allowReconstruction = true)) {
+            "Menu stores may only be changed by the running menu body"
+        }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    final override fun <T> rememberedValue(key: RememberKey<T>): T {
-        val address = RememberAddress(memoryMenuId, path.toList(), key)
-        check(address in transaction.remembered) { "No remembered value for key '$key'" }
-        return transaction.remembered[address] as T
-    }
+    final override val memory: MemoryStore
+        get() = transaction.runtime.memory.scope(memoryMenuId, path, ::checkMutation)
 
-    internal open fun checkMutation() = Unit
-
-    final override fun <T> rememberValue(key: RememberKey<T>, value: T) {
-        checkMutation()
-        val address = RememberAddress(memoryMenuId, path.toList(), key)
-        transaction.remembered[address] = value
-    }
-
-    final override fun invalidateRememberedValue(key: RememberKey<*>) {
-        checkMutation()
-        transaction.remembered.remove(RememberAddress(memoryMenuId, path.toList(), key))
-    }
-
-    final override fun <T> memory(key: MemoryKey<T>, initial: () -> T): T =
-        transaction.runtime.memory.get(key, memoryMenuId, path, initial)
+    final override val cache: CacheStore
+        get() = CacheStore(transaction.cachedValues, memoryMenuId, path.toList(), ::checkMutation)
 }
 
 /** Typed initialization and persistent state shared by both kinds of menu roots. */

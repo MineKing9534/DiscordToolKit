@@ -6,7 +6,6 @@ import de.mineking.discord.menu.DeclarationScope
 import de.mineking.discord.menu.ExecutionScope
 import de.mineking.discord.menu.Menu
 import de.mineking.discord.menu.MenuScope
-import de.mineking.discord.menu.RememberAddress
 import de.mineking.discord.menu.action
 import de.mineking.discord.menu.internal.MenuSnapshot
 import de.mineking.discord.menu.internal.ParentSnapshot
@@ -43,7 +42,7 @@ internal class StateTransaction(
         }
     }
     private val original = values.mapValues { it.value.copyOf() }
-    val remembered: MutableMap<RememberAddress, Any?> = Collections.synchronizedMap(mutableMapOf())
+    val cachedValues: MutableMap<CacheAddress, Any?> = Collections.synchronizedMap(mutableMapOf())
 
     @Volatile
     var executingAction = false
