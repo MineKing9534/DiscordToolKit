@@ -29,7 +29,9 @@ suspend fun <R> ComponentScope<Container>.container(
 ): R {
     val (children, result) = collectMessage(content)
     appendLayout(children.nodes) {
-        Container.of(it).withAccentColor(accentColor).withSpoiler(spoiler)
+        Container.of(it)
+            .withAccentColor(accentColor)
+            .withSpoiler(spoiler)
     }
     return result
 }
