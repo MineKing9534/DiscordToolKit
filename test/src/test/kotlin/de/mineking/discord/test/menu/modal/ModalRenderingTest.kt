@@ -2,6 +2,7 @@ package de.mineking.discord.test.menu.modal
 
 import de.mineking.discord.menu.Defer
 import de.mineking.discord.menu.components.ComponentTransformationMode
+import de.mineking.discord.menu.components.disabledIf
 import de.mineking.discord.menu.components.text
 import de.mineking.discord.menu.components.userSelect
 import de.mineking.discord.menu.components.withComponentTransformer
@@ -150,6 +151,20 @@ class ModalFragmentationTest {
 }
 
 class ModalInputTest {
+    @Test
+    fun `disabled scopes leave modal select fields enabled`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerModalMenu("modal-disabled") {
+            title("Form")
+            val users = modalValue<List<User>>()
+            disabledIf(true) {
+                label("Users") { userSelect(users.bind()) }
+            }
+        }
+        val modal = runtime.create(menu, testMenuContext())
+        assertFalse(modal.componentTree.findAll(EntitySelectMenu::class.java).single().isDisabled)
+    }
+
     @Test
     fun `DSL label inputs transform before labels without losing following transformation scopes`() = runTest {
         val visited = mutableListOf<Component>()

@@ -6,7 +6,7 @@ import de.mineking.discord.menu.components.ComponentTransformationMode
 import de.mineking.discord.menu.components.stringSelect
 import de.mineking.discord.menu.components.text
 import de.mineking.discord.menu.components.withComponentTransformer
-import de.mineking.discord.menu.components.withDisabled
+import de.mineking.discord.menu.components.disabledIf
 import de.mineking.discord.menu.message.components.actionRow
 import de.mineking.discord.menu.message.components.button
 import de.mineking.discord.menu.message.components.container
@@ -37,22 +37,24 @@ import kotlin.time.Duration.Companion.milliseconds
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComponentContextTest {
     @Test
-    fun `disabled is inherited and false explicitly overrides a disabled parent`() = runTest {
+    fun `disabled scopes compose and false does not reenable controls`() = runTest {
         val runtime = MenuRuntime()
         val menu = runtime.registerMessageMenu("disabled") {
             val noop = action<GenericInteractionCreateEvent, Unit>("noop") { }
-            withDisabled(true) {
+            disabledIf(true) {
                 container {
                     actionRow {
                         button(noop, "Inherited")
-                        withDisabled(null) { button(noop, "Still inherited") }
-                        withDisabled(false) { button(noop, "Enabled") }
+                        disabledIf(true) { button(noop, "Still inherited") }
+                        disabledIf(false) { button(noop, "False scope") }
+                        button(noop, "False flag", disabled = false)
                         button(noop, "Restored parent")
                     }
                     actionRow { stringSelect(action<List<String>>("select") { }) { option("one", "One") } }
+                    component(ActionRow.of(Button.link("https://example.com", "Raw")))
                 }
             }
-            actionRow { button(noop, "Outside") }
+            disabledIf(false) { actionRow { button(noop, "Outside") } }
         }
         val message = runtime.create(menu, testMenuContext())
         val tree = MessageComponentTree.of(message.components)
@@ -61,8 +63,10 @@ class ComponentContextTest {
             mapOf(
                 "Inherited" to true,
                 "Still inherited" to true,
-                "Enabled" to false,
+                "False scope" to true,
+                "False flag" to true,
                 "Restored parent" to true,
+                "Raw" to true,
                 "Outside" to false,
             ),
             flags,
@@ -172,6 +176,36 @@ class ComponentTransformationTest {
 }
 
 class DisabledComponentTest {
+    @Test
+    fun `disabled scopes compose with presentation transforms and allow explicit overrides`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("disabled-transforms") {
+            withComponentTransformer({ component ->
+                if (component is Button) component.withLabel(component.label + "!") else component
+            }, ComponentTransformationMode.ParentFirst) {
+                disabledIf(true) {
+                    actionRow {
+                        button(Action.None, "Inherited")
+                        withComponentTransformer({ component ->
+                            if (component is Button) component.withDisabled(false) else component
+                        }, ComponentTransformationMode.ParentFirst) { button(Action.None, "Override") }
+                        withComponentTransformer({ it }, ComponentTransformationMode.Replace) {
+                            button(Action.None, "Replace")
+                        }
+                        button(Action.None, "Restored")
+                    }
+                }
+                actionRow { button(Action.None, "Outside") }
+            }
+        }
+        val message = runtime.create(menu, testMenuContext())
+        val flags = MessageComponentTree.of(message.components).findAll(Button::class.java)
+            .associate { it.label to it.isDisabled }
+        assertEquals(
+            mapOf("Inherited!" to true, "Override!" to false, "Replace" to false, "Restored!" to true, "Outside!" to false),
+            flags,
+        )
+    }
 
     @Test
     fun `disabled flags are recalculated from state after an action`() = runTest {
@@ -238,8 +272,8 @@ class SelectsTest {
         val menu = runtime.registerMessageMenu("empty-selects") {
             val noop = action<List<String>>("noop") { }
             actionRow { stringSelect(noop) { } }
-            withDisabled(true) {
-                withDisabled(false) {
+            disabledIf(true) {
+                disabledIf(false) {
                     actionRow { stringSelect(noop, "Nothing to choose", range = 2..5) { } }
                 }
             }

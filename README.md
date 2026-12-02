@@ -406,6 +406,18 @@ When transformation scopes are nested, “parent” means the **outer scope's tr
 
 These modes do not change the child-first traversal order.
 
+Use `disabledIf(condition) { ... }` to disable buttons and selects in a scope, including native components:
+
+```kotlin
+import de.mineking.discord.menu.components.disabledIf
+
+disabledIf(isSaving) {
+    actionRow { button(saveAction, "Save", disabled = !isValid) }
+}
+```
+
+Component `disabled` flags default to `false`. A true `disabledIf` adds a `ParentFirst` transformer; false leaves the existing chain unchanged, so nested false conditions or component flags do not re-enable controls. Explicit nested transformers can still replace the chain or override its result. Modal fields are unaffected. Disabling is presentation only; action handlers must still validate permissions and inputs.
+
 > [!NOTE]
 > Native JDA subtrees use JDA's replacement traversal. In JDA 6.5, it does not visit the input inside a native `Label`. Use the toolkit's `label { ... }` builder if that input needs transformation.
 

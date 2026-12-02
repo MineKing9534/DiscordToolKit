@@ -30,12 +30,6 @@ infix fun <T> ContextKey<T>.provides(value: ContextValue<T>): ContextBinding<T> 
 infix fun <T : Any> ContextKey<T>.providesOrInherit(value: T?): ContextBinding<T> =
     ContextBinding(this, value?.let { ContextValue.Value(it) } ?: ContextValue.Inherit)
 
-/** Returns true when the condition holds, otherwise null. */
-fun onlyIf(condition: Boolean): Boolean? = if (condition) true else null
-
-/** Returns true for this value, otherwise null to inherit a surrounding override. */
-fun Boolean.orInherit(): Boolean? = onlyIf(this)
-
 /** Immutable, execution-local properties. These values are not serialized into menu state. */
 class ComponentContext private constructor(
     private val parent: ComponentContext?,
@@ -60,7 +54,6 @@ class ComponentContext private constructor(
 }
 
 object ComponentContextKeys {
-    val Disabled = ContextKey(false)
     val Transformer = ContextKey<ComponentTransformer> { it }
 }
 
@@ -81,23 +74,3 @@ suspend fun <S : MenuScope> S.provideContext(vararg bindings: ContextBinding<*>,
         scope.componentContext = previous
     }
 }
-
-/** null means inherit; false explicitly re-enables controls within a disabled parent. */
-suspend fun <S : MenuScope> S.withDisabled(
-    disabled: Boolean?,
-    content: suspend S.() -> Unit,
-) = provideContext(ComponentContextKeys.Disabled providesOrInherit disabled) {
-    content()
-}
-
-suspend fun <S : MenuScope> S.disabledIf(
-    disabled: Boolean,
-    content: suspend S.() -> Unit,
-) {
-    withDisabled(onlyIf(disabled)) {
-        content()
-    }
-}
-
-/** Local values take precedence over context. Capture the result before deferring component construction. */
-internal fun MenuScope.effectiveDisabled(disabled: Boolean? = null): Boolean = disabled ?: componentContext[ComponentContextKeys.Disabled]

@@ -43,7 +43,7 @@ suspend inline fun <E : GenericInteractionCreateEvent, reified T> StringSelectCo
     action: Action<E, List<T>>,
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
     crossinline content: suspend TypedStringSelectScope<T>.() -> Unit,
 ) {
@@ -74,7 +74,7 @@ suspend inline fun <E : GenericInteractionCreateEvent, reified T : Enum<T>> Stri
     action: Action<E, List<T>>,
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
     crossinline option: suspend EnumSelectOptionBuilder.(T) -> Unit,
 ) {
