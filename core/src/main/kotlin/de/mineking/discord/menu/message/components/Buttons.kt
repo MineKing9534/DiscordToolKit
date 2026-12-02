@@ -6,7 +6,6 @@ import de.mineking.discord.menu.Defer
 import de.mineking.discord.menu.action
 import de.mineking.discord.menu.components.ComponentScope
 import de.mineking.discord.menu.components.actionComponent
-import de.mineking.discord.menu.components.effectiveDisabled
 import de.mineking.discord.menu.message.MessageMenu
 import de.mineking.discord.menu.message.MessageRenderScope
 import de.mineking.discord.menu.modal.ModalRenderScope
@@ -23,15 +22,14 @@ fun ComponentScope<Button>.button(
     label: String,
     emoji: Emoji? = null,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
 ) {
     require(style != ButtonStyle.LINK && style != ButtonStyle.PREMIUM) { "Use linkButton or premiumButton" }
-    val resolvedDisabled = effectiveDisabled(disabled)
     actionComponent(action.component()) { id, uniqueId ->
         Button.of(style, id, label, emoji)
             .withUniqueId(uniqueId)
             .withEmoji(emoji)
-            .withDisabled(resolvedDisabled)
+            .withDisabled(disabled)
     }
 }
 
@@ -39,11 +37,11 @@ fun ComponentScope<Button>.linkButton(
     url: String,
     label: String,
     emoji: Emoji? = null,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
 ) = component(
     Button.link(url, label)
         .withEmoji(emoji)
-        .withDisabled(effectiveDisabled(disabled)),
+        .withDisabled(disabled),
 )
 
 fun <I> ComponentScope<Button>.switchMenuButton(
@@ -52,7 +50,7 @@ fun <I> ComponentScope<Button>.switchMenuButton(
     emoji: Emoji? = null,
     defer: Defer,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     initial: ActionScope<ButtonInteractionEvent>.() -> I,
 ) {
     button(
@@ -76,7 +74,7 @@ fun ComponentScope<Button>.switchMenuButton(
     emoji: Emoji? = null,
     defer: Defer,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
 ) {
     switchMenuButton(menu, label, emoji, defer, style, disabled) {}
 }
@@ -87,7 +85,7 @@ fun <I> MessageComponentScope<Button>.menuButton(
     emoji: Emoji? = null,
     defer: Defer,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     initial: ActionScope<ButtonInteractionEvent>.() -> I,
     body: suspend MessageRenderScope<I>.(Action<GenericInteractionCreateEvent, Unit>) -> Unit,
 ) {
@@ -107,7 +105,7 @@ fun MessageComponentScope<Button>.menuButton(
     emoji: Emoji? = null,
     defer: Defer,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     body: suspend MessageRenderScope<Unit>.(Action<GenericInteractionCreateEvent, Unit>) -> Unit,
 ) {
     menuButton(key, label, emoji, defer, style, disabled, initial = {}, body)
@@ -118,7 +116,7 @@ fun <I> MessageComponentScope<Button>.modalButton(
     label: String,
     emoji: Emoji? = null,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     defer: Defer = Defer.Edit,
     initial: ActionScope<ButtonInteractionEvent>.() -> I,
     body: suspend ModalRenderScope<I>.() -> Unit,
@@ -152,7 +150,7 @@ fun MessageComponentScope<Button>.modalButton(
     label: String,
     emoji: Emoji? = null,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     defer: Defer = Defer.Edit,
     body: suspend ModalRenderScope<Unit>.() -> Unit,
 ) {

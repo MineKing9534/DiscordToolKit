@@ -14,7 +14,6 @@ import de.mineking.discord.localization.runtime.TranslationManager
 import de.mineking.discord.localization.source.yaml.YamlCatalogLoader
 import de.mineking.discord.menu.action
 import de.mineking.discord.menu.components.disabledIf
-import de.mineking.discord.menu.components.onlyIf
 import de.mineking.discord.menu.components.text
 import de.mineking.discord.menu.message.MessageMenu
 import de.mineking.discord.menu.message.components.MessageComponentScope
@@ -114,7 +113,7 @@ private fun MessageComponentScope<ActionRowChildComponent>.counter(state: Mutabl
     button(
         action("decrement") { count-- },
         label = localization.decrementLabel(),
-        disabled = onlyIf(count <= 0),
+        disabled = count <= 0,
     )
 
     modalButton("set", label = localization.modalOpenLabel()) {

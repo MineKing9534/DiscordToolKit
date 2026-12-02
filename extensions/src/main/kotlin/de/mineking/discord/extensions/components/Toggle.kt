@@ -20,7 +20,7 @@ fun ComponentScope<Button>.toggleButton(
     label: String,
     emoji: Emoji? = null,
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
 ) {
     button(
         action = toggleAction(state),
@@ -36,7 +36,7 @@ fun ComponentScope<Button>.neutralSwitch(
     state: MutableState<Boolean>,
     label: String = "",
     style: ButtonStyle = ButtonStyle.SECONDARY,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
 ) {
     toggleButton(
         state = state,
@@ -55,7 +55,7 @@ fun ComponentScope<Button>.coloredSwitch(
     label: String = "",
     style: ButtonStyle = ButtonStyle.SECONDARY,
     state: MutableState<Boolean>,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
 ) {
     toggleButton(
         state = state,

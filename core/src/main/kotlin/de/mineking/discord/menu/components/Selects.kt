@@ -31,7 +31,7 @@ suspend fun <E : GenericInteractionCreateEvent> StringSelectComponentScope<E>.st
     action: Action<E, List<String>>,
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
     content: suspend StringSelectScope.() -> Unit,
 ) = stringSelectComponent(action.component(ActionSource.Strings), placeholder, range, disabled, content, required)
@@ -41,13 +41,12 @@ private suspend fun ComponentScope<StringSelectMenu>.stringSelectComponent(
     action: ComponentAction,
     placeholder: String?,
     range: ClosedRange<Int>,
-    disabled: Boolean?,
+    disabled: Boolean,
     content: suspend StringSelectScope.() -> Unit,
     required: Boolean = true,
 ) {
     val modal = execution().pass is ModalRenderPass
     if (modal && phase != MenuPhase.Render) return
-    val resolvedDisabled = effectiveDisabled(disabled)
 
     val scope = StringSelectScope()
     content(scope)
@@ -66,7 +65,7 @@ private suspend fun ComponentScope<StringSelectMenu>.stringSelectComponent(
             .addOptions(if (modal) options else options.ifEmpty { listOf(SelectOption.of("---", "---")) })
             .setPlaceholder(placeholder)
             .setRequiredRange(resolved.first, resolved.last)
-            .apply { if (modal) setRequired(required) else setDisabled(empty || resolvedDisabled) }
+            .apply { if (modal) setRequired(required) else setDisabled(empty || disabled) }
             .build()
     }
 }
@@ -77,7 +76,7 @@ fun <E : GenericInteractionCreateEvent, P> EntitySelectComponentScope<E>.entityS
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
     channelTypes: Set<ChannelType> = emptySet(),
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
 ) = entitySelectComponent(action.component(type.source), type.targets, placeholder, range, channelTypes, disabled, required)
 
@@ -88,12 +87,11 @@ private fun ComponentScope<EntitySelectMenu>.entitySelectComponent(
     placeholder: String?,
     range: ClosedRange<Int>,
     channelTypes: Set<ChannelType>,
-    disabled: Boolean?,
+    disabled: Boolean,
     required: Boolean = true,
 ) {
     val modal = execution().pass is ModalRenderPass
     if (modal && phase != MenuPhase.Render) return
-    val resolvedDisabled = effectiveDisabled(disabled)
     val resolved = range.resolveCountRange(if (modal && required) 1 else 0, SelectMenu.OPTIONS_MAX_AMOUNT)
 
     actionComponent(action) { id, uniqueId ->
@@ -102,7 +100,7 @@ private fun ComponentScope<EntitySelectMenu>.entitySelectComponent(
             .setPlaceholder(placeholder)
             .setRequiredRange(resolved.first, resolved.last)
             .apply {
-                if (modal) setRequired(required) else setDisabled(resolvedDisabled)
+                if (modal) setRequired(required) else setDisabled(disabled)
                 if (channelTypes.isNotEmpty()) setChannelTypes(channelTypes)
             }.build()
     }
@@ -112,7 +110,7 @@ fun <E : GenericInteractionCreateEvent> EntitySelectComponentScope<E>.userSelect
     action: Action<E, List<User>>,
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
 ) = entitySelect(
     action,
@@ -127,7 +125,7 @@ fun <E : GenericInteractionCreateEvent> EntitySelectComponentScope<E>.roleSelect
     action: Action<E, List<Role>>,
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
 ) = entitySelect(
     action,
@@ -142,7 +140,7 @@ fun <E : GenericInteractionCreateEvent> EntitySelectComponentScope<E>.mentionabl
     action: Action<E, List<IMentionable>>,
     placeholder: String? = null,
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
 ) = entitySelect(
     action,
@@ -158,7 +156,7 @@ fun <E : GenericInteractionCreateEvent> EntitySelectComponentScope<E>.channelSel
     placeholder: String? = null,
     channelTypes: Set<ChannelType> = emptySet(),
     range: ClosedRange<Int> = 1..1,
-    disabled: Boolean? = null,
+    disabled: Boolean = false,
     required: Boolean = true,
 ) = entitySelect(
     action,
