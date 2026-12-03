@@ -27,6 +27,33 @@ class ActionTypeSafetyTest {
 
 class ScopeTypeSafetyTest {
     @Test
+    fun `lazy components preserve receiver capabilities and typed results`() {
+        val (result, diagnostics) = compileMenuConsumer(
+            """
+            val (value, insert) = lazyComponent {
+                initialize { val originalInput: Unit = input }
+                actionRow { button(Action.None, "Deferred") }
+                42
+            }
+            val number: Int = value
+            insert()
+            """.trimIndent(),
+        )
+        assertEquals(ExitCode.OK, result, diagnostics)
+    }
+
+    @Test
+    fun `lazy components cannot be inserted into an incompatible parent`() {
+        val (result, diagnostics) = compileMenuConsumer(
+            """
+            val (_, insert) = lazyComponent { text("Deferred") }
+            actionRow { insert() }
+            """.trimIndent(),
+        )
+        assertEquals(ExitCode.COMPILATION_ERROR, result, diagnostics)
+    }
+
+    @Test
     fun `initialize can assign predeclared typed state`() {
         val (result, diagnostics) = compileMenuConsumer(
             """

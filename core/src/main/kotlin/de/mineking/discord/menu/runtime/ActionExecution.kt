@@ -18,6 +18,9 @@ internal class ActionExecution(private val permit: BodyPermit? = null) :
     companion object Key : CoroutineContext.Key<ActionExecution> {
         private val current = ThreadLocal<BodyPermit?>()
 
+        /** Identity of the currently authorized body; expired permits are never returned. */
+        fun currentBodyPermit(): BodyPermit? = current.get()?.takeIf { it.active }
+
         fun allows(
             transaction: StateTransaction,
             actionOnly: Boolean = false,
