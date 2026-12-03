@@ -42,7 +42,19 @@ open class ComponentBuilder<C : Component> internal constructor(
     componentContext: ComponentContext = ComponentContext.Empty,
 ) : ExecutionScope(transaction, context, phase, path, pass, componentContext),
     ComponentScope<C> {
-    internal val nodes = mutableListOf<ComponentNode<C>>()
+    internal var nodes = mutableListOf<ComponentNode<C>>()
+        private set
+
+    internal suspend fun <R> captureNodes(block: suspend () -> R): Pair<R, List<ComponentNode<C>>> {
+        val previous = nodes
+        nodes = mutableListOf()
+        try {
+            val result = block()
+            return result to nodes.toList()
+        } finally {
+            nodes = previous
+        }
+    }
 
     @OptIn(InternalDiscordToolKitApi::class)
     final override fun component(component: C) {

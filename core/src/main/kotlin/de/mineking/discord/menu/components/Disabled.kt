@@ -12,15 +12,14 @@ import net.dv8tion.jda.api.components.ActionComponent
  * this transformation. Modal fields are unaffected because Discord does not support disabling them.
  */
 @OptIn(InternalDiscordToolKitApi::class)
-suspend fun <S : MenuScope> S.disabledIf(
+suspend fun <S : MenuScope, T> S.disabledIf(
     disabled: Boolean,
-    content: suspend S.() -> Unit,
-) {
+    content: suspend S.() -> T,
+): T {
     if (!disabled || execution().pass is ModalRenderPass) {
-        content()
-        return
+        return content()
     }
-    withComponentTransformer(
+    return withComponentTransformer(
         transform = { component ->
             if (component is ActionComponent) component.withDisabled(true) else component
         },

@@ -25,18 +25,18 @@ enum class ComponentTransformationMode {
 }
 
 /** Captures the transformation chain applied to each component declared in this scope. */
-suspend fun <S : MenuScope> S.withComponentTransformer(
+suspend fun <S : MenuScope, T> S.withComponentTransformer(
     transform: ComponentTransformer,
     mode: ComponentTransformationMode,
-    content: suspend S.() -> Unit,
-) {
+    content: suspend S.() -> T,
+): T {
     val parent = componentContext[ComponentContextKeys.Transformer]
     val combined = when (mode) {
         ComponentTransformationMode.Replace -> transform
         ComponentTransformationMode.ParentFirst -> { component -> transformComponent(transformComponent(component, parent), transform) }
         ComponentTransformationMode.LocalFirst -> { component -> transformComponent(transformComponent(component, transform), parent) }
     }
-    provideContext(ComponentContextKeys.Transformer provides combined, content = content)
+    return provideContext(ComponentContextKeys.Transformer provides combined, content = content)
 }
 
 internal fun transformComponent(component: Component, transform: ComponentTransformer): Component {

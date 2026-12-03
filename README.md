@@ -375,6 +375,27 @@ fun MenuRuntime.registerLifecycleCounter() = registerMessageMenu<Int>("lifecycle
 
 `renderOrElse(default) { ... }` calculates a render-time value and returns `default` during handling. Unlike `renderOnly`, it also runs while reconstructing parents in the Render phase; its block has the same declaration restrictions. Use `initialize { ... }` for creation-only assignments to state already declared before that block, not for declaring new state.
 
+### Deferred component placement
+
+Use `captureComponents` when a component definition returns a value needed before placing its components:
+
+```kotlin
+import de.mineking.discord.menu.components.captureComponents
+
+val (value, insert) = captureComponents {
+    actionRow {
+        button(Action.None, "Deferred")
+        42
+    }
+}
+text("Result: $value")
+insert() // Adds the captured row here, after the text.
+```
+
+The definition runs immediately, including suspension, state/action declarations and other side effects. Only additions to its component scope's tree are captured. If `insert` is never called, those components are omitted. Call `captureComponents` outside `renderOnly` when the definition declares state or actions, so handling can reconstruct them.
+
+The insertion function can be called once, in the same active declaration body, on the original scope or another scope accepting the captured component type. It cannot be retained across declaration bodies, invoked from an action, or used by a launched child coroutine. Captured components retain their declaration-time key path, context and transformers; placement does not rebase them. Nested captures are supported. If a definition throws, its tree additions are discarded, but other side effects are not rolled back.
+
 ### Component presentation and IDs
 
 Use `withComponentTransformer` to apply presentation changes to components declared in a scope. For example, inside the counter menu, this renders its button as a primary button:

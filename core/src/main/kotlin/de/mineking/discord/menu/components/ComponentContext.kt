@@ -64,12 +64,13 @@ val <T> ContextKey<T>.value: T
 
 /** Applies bindings left to right; later explicit values for the same key take precedence. */
 @OptIn(InternalDiscordToolKitApi::class)
-suspend fun <S : MenuScope> S.provideContext(vararg bindings: ContextBinding<*>, content: suspend S.() -> Unit) {
+suspend fun <S : MenuScope, T> S.provideContext(vararg bindings: ContextBinding<*>, content: suspend S.() -> T): T {
     val scope = execution()
     val previous = scope.componentContext
     scope.componentContext = bindings.fold(previous) { context, binding -> binding.applyTo(context) }
+
     try {
-        content()
+        return content()
     } finally {
         scope.componentContext = previous
     }
