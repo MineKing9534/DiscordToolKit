@@ -229,8 +229,22 @@ class DisabledComponentTest {
     }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class MarkdownTextTest {
+    @Test
+    fun `component text escapes markdown by default and supports raw content`() = runTest {
+        val runtime = MenuRuntime()
+        val menu = runtime.registerMessageMenu("component-text-raw") {
+            text("**escaped**")
+            text("**raw**", raw = true)
+        }
+
+        val message = runtime.create(menu, testMenuContext())
+        assertEquals(
+            listOf("\\*\\*escaped\\*\\*", "**raw**"),
+            MessageComponentTree.of(message.components).findAll(TextDisplay::class.java).map { it.content },
+        )
+    }
+
     @Test
     fun `markdown text renders one component and updates with persistent state`() = runTest {
         val runtime = MenuRuntime()

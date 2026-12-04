@@ -1,6 +1,7 @@
 package de.mineking.discord.markdown
 
 import net.dv8tion.jda.api.entities.IMentionable
+import net.dv8tion.jda.api.entities.Role
 import net.dv8tion.jda.api.entities.emoji.Emoji
 import net.dv8tion.jda.api.utils.MarkdownUtil
 import net.dv8tion.jda.api.utils.TimeFormat
@@ -17,7 +18,9 @@ inline fun markdown(content: MarkdownScope.() -> Unit): String = MarkdownScope()
 private val OrderedListPrefix = Regex("(?m)^[ \\t]*[0-9]+\\.(?=[ \\t])")
 
 /** Escapes Discord Markdown syntax, not mentions. Configure allowed mentions on the outgoing message separately. */
-fun escapeMarkdown(value: String): String {
+fun escapeMarkdown(value: String, raw: Boolean = false): String {
+    if (raw) return value
+
     val listPeriods = OrderedListPrefix.findAll(value).map { it.range.last }.toSet()
     return buildString {
         for ((index, character) in value.withIndex()) {
@@ -27,10 +30,14 @@ fun escapeMarkdown(value: String): String {
     }
 }
 
-enum class GuildNavigation(val token: String) {
-    Customize("customize"),
-    Browse("browse"),
-    Guide("guide"),
+sealed class GuildNavigation(val token: String) {
+    object Customization : GuildNavigation("customize")
+    object Browse : GuildNavigation("browse")
+    object Guide : GuildNavigation("guide")
+    object LinkedRoles : GuildNavigation("linked-roles")
+    class LinkedRole(id: Long) : GuildNavigation("linked-roles:$id") {
+        constructor(role: Role) : this(role.idLong)
+    }
 }
 
 /** Inline content is concatenated as written. Block helpers start on a new line and end with a newline. */
@@ -38,40 +45,35 @@ enum class GuildNavigation(val token: String) {
 class MarkdownScope @PublishedApi internal constructor() {
     private val output = StringBuilder()
 
-    fun text(value: String) {
-        output.append(escapeMarkdown(value))
+    fun text(value: String, raw: Boolean = false) {
+        output.append(escapeMarkdown(value, raw))
     }
     operator fun String.unaryPlus() = text(this)
-
-    /** Appends trusted, already formatted Markdown verbatim. */
-    fun raw(value: String) {
-        output.append(value)
-    }
 
     fun newline(count: Int = 1) {
         require(count >= 0) { "The newline count cannot be negative" }
         repeat(count) { output.append('\n') }
     }
 
-    fun bold(value: String) = inlineContent("**", escapeMarkdown(value))
+    fun bold(value: String, raw: Boolean = false) = inlineContent("**", escapeMarkdown(value, raw))
     inline fun bold(content: MarkdownScope.() -> Unit) = inlineContent("**", markdown(content))
 
-    fun italic(value: String) = inlineContent("*", escapeMarkdown(value))
+    fun italic(value: String, raw: Boolean = false) = inlineContent("*", escapeMarkdown(value, raw))
     inline fun italic(content: MarkdownScope.() -> Unit) = inlineContent("*", markdown(content))
 
-    fun underline(value: String) = inlineContent("__", escapeMarkdown(value))
+    fun underline(value: String, raw: Boolean = false) = inlineContent("__", escapeMarkdown(value, raw))
     inline fun underline(content: MarkdownScope.() -> Unit) = inlineContent("__", markdown(content))
 
-    fun strikethrough(value: String) = inlineContent("~~", escapeMarkdown(value))
+    fun strikethrough(value: String, raw: Boolean = false) = inlineContent("~~", escapeMarkdown(value, raw))
     inline fun strikethrough(content: MarkdownScope.() -> Unit) = inlineContent("~~", markdown(content))
 
-    fun spoiler(value: String) = inlineContent("||", escapeMarkdown(value))
+    fun spoiler(value: String, raw: Boolean = false) = inlineContent("||", escapeMarkdown(value, raw))
     inline fun spoiler(content: MarkdownScope.() -> Unit) = inlineContent("||", markdown(content))
 
     /** Code is literal; JDA escapes embedded code delimiters. */
     fun code(value: String) {
         require('\n' !in value && '\r' !in value) { "Inline code cannot contain newlines; use codeBlock" }
-        raw(MarkdownUtil.monospace(value))
+        text(MarkdownUtil.monospace(value), raw = true)
     }
 
     /** Syntax highlighting (including ANSI) uses Discord's language identifiers. */
@@ -87,32 +89,33 @@ class MarkdownScope @PublishedApi internal constructor() {
         block(MarkdownUtil.codeblock(language, body))
     }
 
-    fun line(value: String = "") = block(escapeMarkdown(value))
+    fun line(value: String = "", raw: Boolean = false) = block(escapeMarkdown(value, raw))
     inline fun line(content: MarkdownScope.() -> Unit) = block(markdown(content))
 
-    fun paragraph(value: String) = block(escapeMarkdown(value), blankLine = true)
+    fun paragraph(value: String, raw: Boolean = false) = block(escapeMarkdown(value, raw), blankLine = true)
     inline fun paragraph(content: MarkdownScope.() -> Unit) = block(markdown(content), blankLine = true)
 
-    fun heading(value: String, level: Int = 1) = headingContent(escapeMarkdown(value), level)
+    fun heading(value: String, level: Int = 1, raw: Boolean = false) =
+        headingContent(escapeMarkdown(value, raw), level)
     inline fun heading(level: Int = 1, content: MarkdownScope.() -> Unit) = headingContent(markdown(content), level)
 
-    fun h1(value: String) = heading(value, level = 1)
+    fun h1(value: String, raw: Boolean = false) = heading(value, level = 1, raw = raw)
     inline fun h1(content: MarkdownScope.() -> Unit) = heading(level = 1, content = content)
 
-    fun h2(value: String) = heading(value, level = 2)
+    fun h2(value: String, raw: Boolean = false) = heading(value, level = 2, raw = raw)
     inline fun h2(content: MarkdownScope.() -> Unit) = heading(level = 2, content = content)
 
-    fun h3(value: String) = heading(value, level = 3)
+    fun h3(value: String, raw: Boolean = false) = heading(value, level = 3, raw = raw)
     inline fun h3(content: MarkdownScope.() -> Unit) = heading(level = 3, content = content)
 
-    fun subtext(value: String) = subtextContent(escapeMarkdown(value))
+    fun subtext(value: String, raw: Boolean = false) = subtextContent(escapeMarkdown(value, raw))
     inline fun subtext(content: MarkdownScope.() -> Unit) = subtextContent(markdown(content))
 
-    fun quote(value: String) = quoteContent(escapeMarkdown(value))
+    fun quote(value: String, raw: Boolean = false) = quoteContent(escapeMarkdown(value, raw))
     inline fun quote(content: MarkdownScope.() -> Unit) = quoteContent(markdown(content))
 
     /** Discord's >>> syntax quotes the rest of the message. Use quote for a bounded quote. */
-    fun multilineQuote(value: String) = block(">>> ${escapeMarkdown(value)}")
+    fun multilineQuote(value: String, raw: Boolean = false) = block(">>> ${escapeMarkdown(value, raw)}")
     inline fun multilineQuote(content: MarkdownScope.() -> Unit) = block(">>> ${markdown(content)}")
 
     inline fun bulletList(marker: Char = '-', content: MarkdownListScope.() -> Unit) {
@@ -127,54 +130,51 @@ class MarkdownScope @PublishedApi internal constructor() {
         if (rendered.isNotEmpty()) block(rendered)
     }
 
-    fun link(label: String, url: String, title: String? = null, suppressEmbed: Boolean = false) =
-        linkContent(escapeMarkdown(label), url, title, suppressEmbed)
+    fun link(
+        label: String,
+        url: String,
+        title: String? = null,
+        suppressEmbed: Boolean = true,
+        raw: Boolean = false,
+    ) = linkContent(escapeMarkdown(label, raw), url, title, suppressEmbed)
+
     inline fun link(
         url: String,
         title: String? = null,
-        suppressEmbed: Boolean = false,
+        suppressEmbed: Boolean = true,
         label: MarkdownScope.() -> Unit,
     ) = linkContent(markdown(label), url, title, suppressEmbed)
 
     /** Angle brackets suppress a URL's link preview; allowed mentions are unaffected. */
-    fun url(value: String, suppressEmbed: Boolean = false) {
+    fun url(value: String, suppressEmbed: Boolean = true) {
         val destination = linkDestination(value)
-        raw(
+        text(
             if (suppressEmbed) {
                 "<$destination>"
             } else {
                 destination
             },
+            raw = true
         )
     }
 
-    fun mention(value: IMentionable) = raw(value.asMention)
+    fun mention(value: IMentionable) = text(value.asMention, raw = true)
 
-    fun emoji(value: Emoji) = raw(value.formatted)
+    fun emoji(value: Emoji) = text(value.formatted, raw = true)
     fun emoji(unicode: String) = emoji(Emoji.fromUnicode(unicode))
-    fun customEmoji(name: String, id: Long, animated: Boolean = false) {
-        require(name.matches(Regex("[A-Za-z0-9_]{2,32}"))) { "Invalid custom emoji name" }
-        raw(
-            "<${if (animated) {
-                "a"
-            } else {
-                ""
-            }}:$name:${snowflake(id)}>",
-        )
-    }
 
     /** Supports every JDA/Discord timestamp style, including relative time and the s/S styles. */
-    fun timestamp(instant: Instant, format: TimeFormat = TimeFormat.DEFAULT) = raw(format.format(instant))
+    fun timestamp(instant: Instant, format: TimeFormat = TimeFormat.DEFAULT) = text(format.format(instant), raw = true)
     fun timestamp(epochSeconds: Long, format: TimeFormat = TimeFormat.DEFAULT) = timestamp(
         Instant.ofEpochSecond(epochSeconds),
         format,
     )
-    fun guildNavigation(destination: GuildNavigation) = raw("<id:${destination.token}>")
+    fun guildNavigation(destination: GuildNavigation) = text("<id:${destination.token}>", raw = true)
 
     override fun toString(): String = output.toString()
 
     @PublishedApi
-    internal fun inlineContent(delimiter: String, rendered: String) = raw("$delimiter$rendered$delimiter")
+    internal fun inlineContent(delimiter: String, rendered: String) = text("$delimiter$rendered$delimiter", raw = true)
 
     @PublishedApi
     internal fun block(rendered: String, blankLine: Boolean = false) {
@@ -211,7 +211,7 @@ class MarkdownScope @PublishedApi internal constructor() {
                 it
             }
         }
-        raw("[$rendered]($destination$suffix)")
+        text("[$rendered]($destination$suffix)", raw = true)
     }
 }
 
@@ -220,7 +220,7 @@ class MarkdownListScope @PublishedApi internal constructor(private val bullet: C
     private val output = StringBuilder()
     private var next = (start ?: 1).toLong()
 
-    fun item(value: String) = itemContent(escapeMarkdown(value))
+    fun item(value: String, raw: Boolean = false) = itemContent(escapeMarkdown(value, raw))
     inline fun item(content: MarkdownScope.() -> Unit) = itemContent(markdown(content))
 
     @PublishedApi
@@ -237,11 +237,6 @@ class MarkdownListScope @PublishedApi internal constructor(private val bullet: C
 private fun normalizeLines(value: String): String = value.replace("\r\n", "\n").replace('\r', '\n')
 private fun prefixLines(value: String, prefix: String): String =
     normalizeLines(value).removeSuffix("\n").split('\n').joinToString("\n") { prefix + it }
-
-private fun snowflake(id: Long): String {
-    require(id != 0L) { "Discord IDs cannot be zero" }
-    return java.lang.Long.toUnsignedString(id)
-}
 
 private fun linkDestination(value: String): String {
     val uri = try {

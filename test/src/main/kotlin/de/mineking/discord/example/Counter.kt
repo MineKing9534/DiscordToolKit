@@ -92,7 +92,7 @@ private fun MenuRuntime.counterMenu() = registerMessageMenu<Int>("counter") {
     container {
         text {
             h1(localization.title())
-            raw(localization.message())
+            text(localization.message(), raw = true)
         }
 
         actionRow {
