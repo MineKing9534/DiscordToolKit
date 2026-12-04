@@ -28,6 +28,33 @@ class MarkdownTest {
     }
 
     @Test
+    fun `raw flags preserve markdown in string arguments`() {
+        assertEquals("**existing**", markdown { text("**existing**", raw = true) })
+        assertEquals("***bold***", markdown { bold("*bold*", raw = true) })
+        assertEquals("***italic***", markdown { italic("**italic**", raw = true) })
+        assertEquals("__**under**__", markdown { underline("**under**", raw = true) })
+        assertEquals("~~**strike**~~", markdown { strikethrough("**strike**", raw = true) })
+        assertEquals("||**spoiler**||", markdown { spoiler("**spoiler**", raw = true) })
+        assertEquals("**line**\n", markdown { line("**line**", raw = true) })
+        assertEquals("**paragraph**\n\n", markdown { paragraph("**paragraph**", raw = true) })
+        assertEquals("# **heading**\n", markdown { heading("**heading**", raw = true) })
+        assertEquals("# **h1**\n## **h2**\n### **h3**\n", markdown {
+            h1("**h1**", raw = true)
+            h2("**h2**", raw = true)
+            h3("**h3**", raw = true)
+        })
+        assertEquals("-# **subtext**\n", markdown { subtext("**subtext**", raw = true) })
+        assertEquals("> **quote**\n>>> **multiline**\n", markdown {
+            quote("**quote**", raw = true)
+            multilineQuote("**multiline**", raw = true)
+        })
+        assertEquals("[**label**](https://example.com)", markdown {
+            link("**label**", "https://example.com", raw = true)
+        })
+        assertEquals("- **item**\n", markdown { bulletList { item("**item**", raw = true) } })
+    }
+
+    @Test
     fun `ordinary punctuation stays literal in text and link labels`() {
         assertEquals(".mineking says hello! 1 + 2 = 3.", markdown { +".mineking says hello! 1 + 2 = 3." })
         assertEquals(
