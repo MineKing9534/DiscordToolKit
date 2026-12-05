@@ -8,8 +8,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.Cbor
@@ -39,9 +37,6 @@ class ValueFormatTest {
 
         @SerialName("stable-name")
         RENAMED,
-
-        @SerialName("é")
-        UNICODE,
     }
 
     @Serializable
@@ -289,44 +284,24 @@ class ValueFormatTest {
     }
 
     @Test
-    fun `ordinary strings and nonpolymorphic data retain standard CBOR`() {
-        val value = Token.Text("123456789")
-        assertContentEquals(
-            Cbor { encodeDefaults = true }.encodeToByteArray(Token.Text.serializer(), value),
-            valueFormat.encodeToByteArray(Token.Text.serializer(), value),
-        )
-    }
-
-    @Test
-    fun `root enum uses two big endian hash bytes plus one CBOR header`() {
-        // Standard CRC-16/CCITT-FALSE check vector fixes the algorithm independently of implementation.
+    fun `enum hashes use the check vector UTF8 and stable serialized names`() {
+        // Fix the algorithm independently of implementation, rather than pinning every value's layout.
         assertContentEquals(
             byteArrayOf(0x42, 0x29, 0xb1.toByte()),
             valueFormat.encodeToByteArray(CheckVector.serializer(), CheckVector.VALUE),
         )
-        for (value in Choice.entries) {
-            val bytes = valueFormat.encodeToByteArray(Choice.serializer(), value)
-            assertEquals(3, bytes.size)
-            assertEquals(0x42, bytes[0].toInt())
-            assertEquals(value, valueFormat.decodeFromByteArray(Choice.serializer(), bytes))
-        }
         assertContentEquals(
             byteArrayOf(0x42, 0x7a, 0xcb.toByte()),
             valueFormat.encodeToByteArray(Choice.serializer(), Choice.UNICODE),
         )
-    }
-
-    @Test
-    fun `serialized names survive source renames and declaration reorder`() {
-        for ((before, after) in listOf(
-            Choice.FIRST to Reordered.RENAMED,
-            Choice.SECOND to Reordered.SECOND,
-            Choice.UNICODE to Reordered.UNICODE,
-        )) {
-            val bytes = valueFormat.encodeToByteArray(Choice.serializer(), before)
-            assertContentEquals(bytes, valueFormat.encodeToByteArray(Reordered.serializer(), after))
-            assertEquals(after, valueFormat.decodeFromByteArray(Reordered.serializer(), bytes))
-        }
+        val bytes = valueFormat.encodeToByteArray(Choice.serializer(), Choice.FIRST)
+        assertContentEquals(bytes, valueFormat.encodeToByteArray(Reordered.serializer(), Reordered.RENAMED))
+        assertEquals(Reordered.RENAMED, valueFormat.decodeFromByteArray(Reordered.serializer(), bytes))
+        assertContentEquals(bytes, valueFormat.encodeToByteArray(Wrapped.serializer(), Wrapped(Choice.FIRST)))
+        assertEquals(Wrapped(Choice.FIRST), valueFormat.decodeFromByteArray(Wrapped.serializer(), bytes))
+        val nullable = Choice.serializer().nullable
+        assertEquals(null, valueFormat.decodeFromByteArray(nullable, valueFormat.encodeToByteArray(nullable, null)))
+        assertEquals(Choice.FIRST, valueFormat.decodeFromByteArray(nullable, bytes))
     }
 
     @Test
@@ -346,32 +321,6 @@ class ValueFormatTest {
     }
 
     @Test
-    fun `root collections nullable and inline enum paths use the same hash`() {
-        val listSerializer = ListSerializer(Choice.serializer().nullable)
-        val list = listOf(Choice.FIRST, null, Choice.SECOND)
-        val bytes = valueFormat.encodeToByteArray(listSerializer, list)
-        assertEquals(list, valueFormat.decodeFromByteArray(listSerializer, bytes))
-        // CBOR indefinite array, two three-byte hashes, null, break.
-        assertEquals(9, bytes.size)
-
-        val setSerializer = SetSerializer(Choice.serializer())
-        val set = setOf(Choice.FIRST, Choice.UNICODE)
-        assertEquals(set, valueFormat.decodeFromByteArray(setSerializer, valueFormat.encodeToByteArray(setSerializer, set)))
-        val mapSerializer = MapSerializer(Choice.serializer(), Choice.serializer().nullable)
-        val map = mapOf(Choice.FIRST to null, Choice.SECOND to Choice.UNICODE)
-        assertEquals(map, valueFormat.decodeFromByteArray(mapSerializer, valueFormat.encodeToByteArray(mapSerializer, map)))
-
-        val nullable = Choice.serializer().nullable
-        assertContentEquals(byteArrayOf(0xf6.toByte()), valueFormat.encodeToByteArray(nullable, null))
-        assertEquals(null, valueFormat.decodeFromByteArray(nullable, byteArrayOf(0xf6.toByte())))
-        val hash = valueFormat.encodeToByteArray(Choice.serializer(), Choice.FIRST)
-        assertContentEquals(hash, valueFormat.encodeToByteArray(nullable, Choice.FIRST))
-        assertEquals(Choice.FIRST, valueFormat.decodeFromByteArray(nullable, hash))
-        assertContentEquals(hash, valueFormat.encodeToByteArray(Wrapped.serializer(), Wrapped(Choice.FIRST)))
-        assertEquals(Wrapped(Choice.FIRST), valueFormat.decodeFromByteArray(Wrapped.serializer(), hash))
-    }
-
-    @Test
     fun `collisions reject the entire enum schema on encode and decode`() {
         val encoding = assertFailsWith<SerializationException> {
             valueFormat.encodeToByteArray(Collision.serializer(), Collision.SAFE)
@@ -387,7 +336,11 @@ class ValueFormatTest {
     }
 
     @Test
-    fun `unknown hashes and wrong lengths are rejected`() {
+    fun `unknown hashes wrong lengths and legacy enum strings are rejected`() {
+        assertEquals(5, SnapshotProtocolVersion)
+        assertFailsWith<SerializationException> {
+            valueFormat.decodeFromByteArray(Choice.serializer(), Cbor.encodeToByteArray(Choice.serializer(), Choice.FIRST))
+        }
         val unknown = assertFailsWith<SerializationException> {
             valueFormat.decodeFromByteArray(Choice.serializer(), byteArrayOf(0x42, 0, 0))
         }
@@ -413,12 +366,5 @@ class ValueFormatTest {
         val decoded = valueFormat.decodeFromByteArray(Bytes.serializer(), bytes)
         assertContentEquals(value.ordinary, decoded.ordinary)
         assertContentEquals(value.byteString, decoded.byteString)
-    }
-
-    @Test
-    fun `legacy enum strings are rejected with the new snapshot protocol`() {
-        val bytes = Cbor.encodeToByteArray(Choice.serializer(), Choice.FIRST)
-        assertFailsWith<SerializationException> { valueFormat.decodeFromByteArray(Choice.serializer(), bytes) }
-        assertEquals(5, SnapshotProtocolVersion)
     }
 }

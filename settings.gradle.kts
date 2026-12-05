@@ -1,9 +1,3 @@
-pluginManagement {
-    includeBuild("gradle-plugin") {
-        name = "discord-toolkit-gradle-plugin"
-    }
-}
-
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
@@ -13,7 +7,8 @@ include(":core")
 include(":extensions")
 
 include(":localization")
-include(":localization:processor")
-include(":compiler-plugin")
+include(":localization-processor")
+project(":localization-processor").projectDir = file("localization/processor")
 
-include(":test")
+include(":compiler-plugin")
+include(":gradle-plugin")

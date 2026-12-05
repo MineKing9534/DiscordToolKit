@@ -42,6 +42,7 @@ open class ComponentBuilder<C : Component> internal constructor(
     componentContext: ComponentContext = ComponentContext.Empty,
 ) : ExecutionScope(transaction, context, phase, path, pass, componentContext),
     ComponentScope<C> {
+    @Suppress("DoubleMutabilityForCollection")
     internal var nodes = mutableListOf<ComponentNode<C>>()
         private set
 

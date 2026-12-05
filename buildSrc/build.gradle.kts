@@ -2,7 +2,7 @@ plugins {
     `kotlin-dsl`
 }
 
-// This build also supplies conventions to the included toolkit plugin build.
+// Conventions are shared by the main build and the independent consumer build.
 val buildIdentity = buildTreePath.trim(':').replace(':', '-').ifEmpty { "standalone" }
 layout.buildDirectory = layout.projectDirectory.dir("build/$buildIdentity")
 

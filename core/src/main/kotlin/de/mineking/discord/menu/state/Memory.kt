@@ -1,8 +1,8 @@
 package de.mineking.discord.menu.state
 
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 /** Identity-based, typed key. Declare it once outside menu executions to reuse its stored value. */
 class MemoryKey<T>(val scope: MemoryScope = MemoryScope.Key) : StoreKey<T, MemoryKey<*>>
@@ -58,8 +58,11 @@ class MemoryStore internal constructor(
         val address = address(key)
         return locks.computeIfAbsent(address) { Mutex() }.withLock {
             val existing = values[address]
-            if (existing != null) existing.value as T
-            else initial().also { values[address] = MemoryEntry(it) }
+            if (existing != null) {
+                existing.value as T
+            } else {
+                initial().also { values[address] = MemoryEntry(it) }
+            }
         }
     }
 

@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.kotlin.serialization)
     id("publish")
+    id("toolkit-test")
+    `java-test-fixtures`
 }
 
 dependencies {
@@ -10,11 +12,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.cbor)
     implementation(libs.kotlin.logging)
 
-    testImplementation(libs.kotlin.test.junit5)
-    testRuntimeOnly(libs.junit.jupiter.engine)
-    testRuntimeOnly(libs.junit.platform.launcher)
-}
-
-tasks.test {
-    useJUnitPlatform()
+    testFixturesApi(libs.jda)
+    testFixturesApi(libs.kotlin.compiler.embeddable)
+    testFixturesImplementation(libs.trove4j)
 }

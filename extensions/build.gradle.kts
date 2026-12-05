@@ -1,5 +1,6 @@
 plugins {
     id("publish")
+    id("toolkit-test")
 }
 
 dependencies {
@@ -9,4 +10,6 @@ dependencies {
     compileOnly(libs.jda)
     implementation(libs.kotlinx.serialization.cbor)
     implementation(libs.kotlinx.coroutines.core)
+
+    testImplementation(testFixtures(project(":core")))
 }

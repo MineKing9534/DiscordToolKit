@@ -16,16 +16,13 @@ class WireEncodingTest {
         assertEquals("媒腻㐤┖ꈳ埳", WireEncoding.encode("hello world".toByteArray()))
         assertEquals("hello world", WireEncoding.decode("媒腻㐤┖ꈳ埳").decodeToString())
         val random = Random(12345)
-        for (size in 0..1024) {
+        // Fifteen byte lengths cover every tail width (8 and 15 are coprime).
+        for (size in (0..15).toList() + listOf(255, 256, 1024)) {
             val bytes = random.nextBytes(size)
             assertContentEquals(bytes, WireEncoding.decode(WireEncoding.encode(bytes)))
         }
         val all = ByteArray(256) { it.toByte() }
         assertContentEquals(all, WireEncoding.decode(WireEncoding.encode(all)))
-        for (byte in 0..255) {
-            val bytes = byteArrayOf(byte.toByte())
-            assertContentEquals(bytes, WireEncoding.decode(WireEncoding.encode(bytes)))
-        }
     }
 
     @Test

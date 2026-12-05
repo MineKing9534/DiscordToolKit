@@ -154,7 +154,7 @@ class MarkdownScope @PublishedApi internal constructor() {
             } else {
                 destination
             },
-            raw = true
+            raw = true,
         )
     }
 
