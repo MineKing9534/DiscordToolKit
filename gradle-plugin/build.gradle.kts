@@ -1,14 +1,9 @@
 plugins {
-    id("kotlin")
-    id("detekt")
     `java-gradle-plugin`
     id("publish")
+    id("toolkit-test")
 
     alias(libs.plugins.buildconfig)
-}
-
-base {
-    archivesName = "discord-toolkit-gradle-plugin"
 }
 
 dependencies {
@@ -16,13 +11,18 @@ dependencies {
     implementation(libs.ksp.gradle.plugin)
     implementation(libs.jda)
     testImplementation(gradleTestKit())
-    testImplementation(libs.kotlin.test.junit5)
-    testRuntimeOnly(libs.junit.jupiter.engine)
-    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-tasks.test {
-    useJUnitPlatform()
+// TestKit consumers resolve the metadata directory without relying on build output paths.
+configurations.create("testKitMetadataElements") {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named<Usage>("toolkit-plugin-test-metadata"))
+    }
+    outgoing.artifact(layout.buildDirectory.dir("pluginUnderTestMetadata")) {
+        builtBy(tasks.named("pluginUnderTestMetadata"))
+    }
 }
 
 gradlePlugin {

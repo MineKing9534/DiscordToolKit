@@ -1,46 +1,39 @@
 plugins {
-    id("org.jetbrains.kotlin.jvm")
+    id("toolkit-test")
 }
 
 // Supplies local artifacts and build settings to isolated compiler and Gradle TestKit consumers.
-val compilerPluginForTests = configurations.create("compilerPluginForTests") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    isTransitive = false
-}
-
 val toolkitArtifactsForTests = configurations.create("toolkitArtifactsForTests") {
     isCanBeConsumed = false
     isCanBeResolved = true
     isTransitive = false
 }
 
-dependencies {
-    add(compilerPluginForTests.name, project(":compiler-plugin"))
-    add(toolkitArtifactsForTests.name, project(":core"))
-    add(toolkitArtifactsForTests.name, project(":extensions"))
-    add(toolkitArtifactsForTests.name, project(":compiler-plugin"))
-    testRuntimeOnly(files(rootProject.layout.projectDirectory.dir("gradle-plugin/build/pluginUnderTestMetadata")))
+val pluginMetadataForTests = configurations.create("pluginMetadataForTests") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named<Usage>("toolkit-plugin-test-metadata"))
+    }
 }
 
-val catalog = rootProject.extensions.getByType<VersionCatalogsExtension>().named("libs")
+dependencies {
+    val coordinates = project.group.toString()
+    val libraryVersion = project.version.toString()
+    listOf("core", "extensions", "compiler-plugin").forEach {
+        add(toolkitArtifactsForTests.name, "$coordinates:$it:$libraryVersion")
+    }
+    add(pluginMetadataForTests.name, "$coordinates:gradle-plugin:$libraryVersion")
+    testRuntimeOnly(files(pluginMetadataForTests))
+}
 
 tasks.test {
-    useJUnitPlatform()
-    // Keep exception identity assertions independent of coroutine debug stacktrace copies.
-    systemProperty("kotlinx.coroutines.stacktrace.recovery", "false")
-    inputs.files(compilerPluginForTests, toolkitArtifactsForTests)
-    dependsOn(compilerPluginForTests, toolkitArtifactsForTests)
+    inputs.files(toolkitArtifactsForTests)
     doFirst {
-        systemProperty("toolkit.test.compiler.plugin", compilerPluginForTests.singleFile.absolutePath)
-        systemProperty("toolkit.test.artifacts", toolkitArtifactsForTests.asPath)
+        val artifacts = toolkitArtifactsForTests
+        val compilerPlugin = artifacts.single { it.name == "compiler-plugin-${project.version}.jar" }
+        systemProperty("toolkit.test.compiler.plugin", compilerPlugin.absolutePath)
+        systemProperty("toolkit.test.artifacts", artifacts.asPath)
     }
-    systemProperty("toolkit.test.library.group", project.group.toString())
-    systemProperty("toolkit.test.library.version", project.version.toString())
-    dependsOn(gradle.includedBuild("discord-toolkit-gradle-plugin").task(":pluginUnderTestMetadata"))
-
-    systemProperty("menu.test.classpath", sourceSets.test.get().runtimeClasspath.asPath)
-    systemProperty("toolkit.test.jvm.target", catalog.findVersion("jvm").get().requiredVersion)
-    systemProperty("toolkit.test.gradle.home", checkNotNull(gradle.gradleHomeDir).absolutePath)
-    systemProperty("toolkit.test.gradle.user.home", gradle.gradleUserHomeDir.absolutePath)
 }

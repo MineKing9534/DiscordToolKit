@@ -825,6 +825,32 @@ All loaders use the same declarative `loader` block; no live loader instance is 
 | [`localization/`](localization/) | Translation runtime and YAML catalog support. |
 | [`localization/processor/`](localization/processor/) | KSP processor for localization bundles. |
 | [`compiler-plugin/`](compiler-plugin/) | Kotlin compiler support for state references. |
-| [`gradle-plugin/`](gradle-plugin/) | Optional build integration; an included Gradle build. |
-| [`test/`](test/) | Integration tests and example bot code. |
+| [`gradle-plugin/`](gradle-plugin/) | Optional Gradle integration, built as a main-build subproject. |
+| [`test/`](test/) | Independent consumer build with integration tests and example bot code. |
 | [`buildSrc/`](buildSrc/) | Shared build, testing, and publishing conventions. |
+
+## Building and checking
+
+Run both builds from the repository root:
+
+```sh
+./gradlew check
+./gradlew -p test check
+```
+
+The first command checks the libraries and plugins, including their module-local tests in `src/test`. The second checks the external consumer build, which resolves the toolkit plugin and libraries from the main build through composite-build substitution; publishing to Maven Local is not required.
+
+Run an individual module's tests with, for example:
+
+```sh
+./gradlew :core:test
+./gradlew :localization:processor:test
+```
+
+Shared interaction doubles and consumer-compilation helpers live in `core/src/testFixtures`. Localization bundles, generated bindings, and catalogs live in `localization/processor/src/testFixtures` and are shared with the localization runtime tests. Consume these through Gradle's `testFixtures(...)` dependencies rather than copying helpers or adding another module's test sources to a source set.
+
+To run an individual consumer test:
+
+```sh
+./gradlew -p test test --tests 'de.mineking.discord.test.gradle.ToolkitCompilerPluginTest'
+```

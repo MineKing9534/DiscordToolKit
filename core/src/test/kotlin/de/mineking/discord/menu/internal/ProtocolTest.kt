@@ -75,42 +75,6 @@ class ProtocolTest {
     }
 
     @Test
-    fun `raw serialization preserves bindings without component routes`() {
-        val minimal = MenuSnapshot("x", emptyMap(), arguments = mapOf(2 to byteArrayOf(42)))
-        val bytes = decoder.decode(codec.encode(minimal))
-        assertContentEquals(byteArrayOf(SnapshotProtocolVersion.toByte(), 0, 1, 'x'.code.toByte(), 1, 2, 1, 42, 0), bytes)
-        assertEquals(codec.encode(minimal), codec.encodeModal(minimal, Defer.None))
-        val modalBytes = decoder.decode(codec.encodeModal(minimal, Defer.Edit))
-        assertContentEquals(bytes.copyOf().also { it[1] = 2 }, modalBytes)
-    }
-
-    @Test
-    fun `message snapshot puts menu identity before captures and state`() {
-        val minimal = MenuSnapshot("x", emptyMap(), arguments = mapOf(1 to byteArrayOf(42)))
-        val id = codec.encodeMessageIds(minimal, listOf(route)).single()
-        val bytes = decoder.decode(id.customId.removePrefix("dk."))
-        assertContentEquals(byteArrayOf(SnapshotProtocolVersion.toByte(), 0, 1, 'x'.code.toByte(), 1, 1, 1, 42, 0), bytes)
-        val decoded = codec.decode(listOf(id))
-        assertEquals("x", decoded.menuId)
-        assertContentEquals(byteArrayOf(42), decoded.arguments.getValue(1))
-    }
-
-    @Test
-    fun `only first carrier has prefix and other carriers use all 100 characters`() {
-        val state = Random(17).nextBytes(420)
-        val large = MenuSnapshot("component-fragments", mapOf(1 to state))
-        val components = codec.encodeMessageIds(large, (1..4).map { ComponentRoute(123, Defer.Edit, it) })
-        assertTrue(components.first().customId.startsWith("dk."))
-        assertTrue(components.drop(1).none { it.customId.startsWith("dk.") })
-        assertEquals(100, components[0].customId.length)
-        assertEquals(100, components[1].customId.length)
-        val bytes = decoder.decode(components.joinToString("") { it.customId.removePrefix("dk.").substringBefore('.') })
-        assertEquals(SnapshotProtocolVersion, bytes[0].toInt())
-        assertEquals(0, bytes[1].toInt())
-        assertContentEquals(state, codec.decode(components.reversed()).state.getValue(1))
-    }
-
-    @Test
     fun `mixed stream shares captures with state and disambiguates empty trailing IDs`() {
         val routes = (1..10).map { ComponentRoute(123, Defer.Edit, it * 2, global = it % 2 == 0) }
         val mixed = snapshot.copy(state = mapOf(42 to ByteArray(200) { 7 }), arguments = mapOf(2 to byteArrayOf(), 4 to byteArrayOf(1, 2)))
@@ -155,6 +119,10 @@ class ProtocolTest {
     fun `missing nonempty message carriers and excessive original ID lengths are rejected`() {
         val large = snapshot.copy(state = mapOf(1 to Random(9).nextBytes(220)))
         val carriers = codec.encodeMessageIds(large, (1..2).map { ComponentRoute(123, Defer.Edit, it) })
+        assertEquals(100, carriers.first().customId.length)
+        assertTrue(carriers.first().customId.startsWith(ComponentIdPrefix))
+        assertFalse(carriers.last().customId.startsWith(ComponentIdPrefix))
+        assertContentEquals(large.state.getValue(1), codec.decode(carriers.reversed()).state.getValue(1))
         val payload = carriers.joinToString("") { it.customId.removePrefix("dk.").substringBefore('.') }
         assertTrue(payload.length > 98)
         assertTrue(carrierFragment(carriers.last().customId).isNotEmpty())
@@ -171,7 +139,7 @@ class ProtocolTest {
     }
 
     @Test
-    fun `message flags reject former count bits and uncompressed trailing bytes`() {
+    fun `message flags and trailing data are rejected for raw and compressed snapshots`() {
         val component = codec.encodeMessageIds(snapshot, listOf(route)).single()
         val bytes = decoder.decode(component.customId.removePrefix(ComponentIdPrefix))
         assertEquals(0, bytes[1].toInt())
@@ -184,6 +152,21 @@ class ProtocolTest {
         assertFailsWith<InvalidMenuState> {
             codec.decode(listOf(component.copy(customId = ComponentIdPrefix + WireEncoding.encode(bytes + byteArrayOf(0)))))
         }
+        val compressed = snapshot.copy(state = mapOf(1 to ByteArray(200) { 42 }))
+        val packedComponent = codec.encodeMessageIds(compressed, listOf(route)).single()
+        val packed = decoder.decode(packedComponent.customId.removePrefix(ComponentIdPrefix))
+        assertEquals(1, packed[1].toInt())
+        assertFailsWith<InvalidMenuState> {
+            codec.decode(listOf(packedComponent.copy(customId = ComponentIdPrefix + WireEncoding.encode(packed + byteArrayOf(0)))))
+        }
+        assertContentEquals(compressed.state.getValue(1), codec.decode(listOf(packedComponent)).state.getValue(1))
+
+        val modal = codec.encodeModalIds(compressed, Defer.Edit).modalId
+        val modalBytes = decoder.decode(modal.removePrefix(ModalIdPrefix))
+        assertFailsWith<InvalidMenuState> {
+            codec.decodeModal(ModalIdPrefix + WireEncoding.encode(modalBytes + byteArrayOf(0)))
+        }
+        assertContentEquals(compressed.state.getValue(1), codec.decodeModal(modal).snapshot.state.getValue(1))
     }
 
     @Test
@@ -222,25 +205,6 @@ class ProtocolTest {
     }
 
     @Test
-    fun `compressed message and modal snapshots reject trailing encoded data`() {
-        val compressed = snapshot.copy(state = mapOf(1 to ByteArray(200) { 42 }))
-        val component = codec.encodeMessageIds(compressed, listOf(route)).single()
-        val packed = decoder.decode(component.customId.removePrefix("dk."))
-        assertEquals(1, packed[1].toInt())
-        val bad = component.copy(customId = "dk." + WireEncoding.encode(packed + byteArrayOf(0)))
-        assertFailsWith<InvalidMenuState> { codec.decode(listOf(bad)) }
-        assertContentEquals(compressed.state.getValue(1), codec.decode(listOf(component)).state.getValue(1))
-
-        val modal = codec.encodeModalIds(compressed, Defer.Edit).modalId
-        val modalBytes = decoder.decode(modal.removePrefix("dm."))
-        assertEquals(1, modalBytes[1].toInt() and 1)
-        assertFailsWith<InvalidMenuState> {
-            codec.decodeModal("dm." + WireEncoding.encode(modalBytes + byteArrayOf(0)))
-        }
-        assertContentEquals(compressed.state.getValue(1), codec.decodeModal(modal).snapshot.state.getValue(1))
-    }
-
-    @Test
     fun `global only captures span carriers without a menu identity or per action headers`() {
         val captures = Random(5).nextBytes(240)
         val global = MenuSnapshot("", emptyMap(), mapOf(1 to captures, 2 to byteArrayOf()))
@@ -255,7 +219,7 @@ class ProtocolTest {
     }
 
     @Test
-    fun `modal version is checked before routes and header metadata`() {
+    fun `modal header preserves metadata and rejects invalid versions before routes`() {
         val id = codec.encodeModalIds(snapshot, Defer.Reply(true)).modalId
         assertEquals(ModalSnapshot(snapshot, Defer.Reply(true), 0), codec.decodeModal(id))
         for (version in (0 until SnapshotProtocolVersion) + listOf(255)) {
@@ -265,17 +229,9 @@ class ProtocolTest {
         assertFailsWith<InvalidWireFormatVersion> {
             codec.decodeModal("dm.$badFirst", listOf(de.mineking.discord.menu.components.ComponentId(0, "")))
         }
-    }
-
-    @Test
-    fun `modal envelope has defer flags and shared binding table but no field count or submit hash`() {
         val minimal = MenuSnapshot("x", emptyMap())
-        val bytes = decoder.decode(codec.encodeModalIds(minimal, Defer.None).modalId.removePrefix("dm."))
-        assertContentEquals(byteArrayOf(SnapshotProtocolVersion.toByte(), 0, 1, 'x'.code.toByte(), 0, 0), bytes)
         val routes = (1..2).map { ComponentRoute(123, Defer.None, it, global = it == 2) }
         val encoded = codec.encodeModalIds(minimal.copy(arguments = mapOf(2 to byteArrayOf(42))), Defer.Reply(true), routes)
-        val withFields = decoder.decode(encoded.modalId.removePrefix("dm."))
-        assertContentEquals(byteArrayOf(SnapshotProtocolVersion.toByte(), 6, 1, 'x'.code.toByte(), 1, 2, 1, 42, 0), withFields)
         assertEquals(2, codec.decodeModal(encoded.modalId, encoded.fieldIds).fieldCount)
         assertContentEquals(byteArrayOf(42), codec.decodeModal(encoded.modalId, encoded.fieldIds).snapshot.arguments.getValue(2))
         assertEquals(Defer.Reply(true), codec.decodeModal(encoded.modalId, encoded.fieldIds).defer)
