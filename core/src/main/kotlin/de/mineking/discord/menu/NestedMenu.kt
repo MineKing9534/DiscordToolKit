@@ -28,17 +28,26 @@ internal class NestedMenu(
 fun <I> MessageComponentScope<*>.submenu(
     key: String,
     errorHandler: MenuErrorHandler? = null,
+    pendingRenderPolicy: PendingRenderPolicy? = null,
     body: suspend MessageRenderScope<I>.() -> Unit,
 ): MessageMenu<I> {
     val nested = nestedMenu(key)
-    return MessageMenu(nested.root.runtime, nested.id, errorHandler ?: currentMenu().errorHandler, body, nested).also { registerNested(it) }
+    return MessageMenu(
+        nested.root.runtime,
+        nested.id,
+        errorHandler ?: currentMenu().errorHandler,
+        body,
+        pendingRenderPolicy,
+        nested,
+    ).also { registerNested(it) }
 }
 
 fun MessageComponentScope<*>.submenu(
     key: String,
     errorHandler: MenuErrorHandler? = null,
+    pendingRenderPolicy: PendingRenderPolicy? = null,
     body: suspend MessageRenderScope<Unit>.() -> Unit,
-): MessageMenu<Unit> = submenu<Unit>(key, errorHandler, body)
+): MessageMenu<Unit> = submenu<Unit>(key, errorHandler, pendingRenderPolicy, body)
 
 /** Registers a standalone modal with state and lexical computations inherited from the parent prefix. */
 @JvmName("parameterizedSubmodal")

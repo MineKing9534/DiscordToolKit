@@ -6,6 +6,8 @@ import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.components.MessageTopLevelComponent
 import net.dv8tion.jda.api.components.tree.MessageComponentTree
 import net.dv8tion.jda.api.entities.Message
+import net.dv8tion.jda.api.entities.MessageEmbed
+import net.dv8tion.jda.api.entities.MessageType
 import net.dv8tion.jda.api.entities.SelfUser
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent
@@ -30,8 +32,11 @@ internal class MenuListenerTransport(
     private val interactionValues: List<*> = emptyList<Any>(),
     private val modalFailure: Throwable? = null,
     private val webhookEditFailure: Throwable? = null,
+    private val webhookEditFailureCall: Int? = null,
+    private val firstWebhookEditCompletion: CompletableFuture<*>? = null,
     private val modalAcknowledgment: CompletableFuture<*>? = null,
     private val components: List<MessageTopLevelComponent>? = snapshot?.components,
+    private val attachments: List<Message.Attachment> = emptyList(),
 ) {
     val reads = mutableListOf<String>()
     val calls = mutableListOf<String>()
@@ -41,6 +46,7 @@ internal class MenuListenerTransport(
     val modals = mutableListOf<Modal>()
     val replyModes = mutableListOf<Boolean>()
     val deferredReplyModes = mutableListOf<Boolean>()
+    var webhookEditCalls = 0
     private var acknowledged = false
     val jda: JDA by lazy { proxy(JDA::class.java) as JDA }
     private val bot: SelfUser by lazy { proxy(SelfUser::class.java) as SelfUser }
@@ -92,101 +98,40 @@ internal class MenuListenerTransport(
         arrayOf(type),
     ) { self, method, args ->
         when (method.name) {
-            "toString" -> {
-                "Test${type.simpleName}"
-            }
-
-            "hashCode" -> {
-                System.identityHashCode(self)
-            }
-
-            "equals" -> {
-                self === args?.firstOrNull()
-            }
-
-            "getJDA" -> {
-                jda
-            }
-
-            "getSelfUser", "getAuthor", "getUser" -> {
-                bot
-            }
-
-            "getMessage" -> {
-                message
-            }
-
-            "getChannel", "getMessageChannel" -> {
-                channel
-            }
-
+            "toString" -> "Test${type.simpleName}"
+            "hashCode" -> System.identityHashCode(self)
+            "equals" -> self === args?.firstOrNull()
+            "getJDA" -> jda
+            "getSelfUser", "getAuthor", "getUser" -> bot
+            "getMessage" -> message
+            "getChannel", "getMessageChannel" -> channel
             "getIdLong" -> {
                 when (type) {
-                    SelfUser::class.java -> {
-                        1L
-                    }
-
-                    Message::class.java -> {
-                        456L
-                    }
-
-                    MessageChannelUnion::class.java -> {
-                        123L
-                    }
-
-                    else -> {
-                        789L
-                    }
+                    SelfUser::class.java -> 1L
+                    Message::class.java -> 456L
+                    MessageChannelUnion::class.java -> 123L
+                    else -> 789L
                 }
             }
 
-            "getChannelIdLong" -> {
-                123L
-            }
-
-            "getMessageIdLong" -> {
-                456L
-            }
-
-            "getComponentTree" -> {
-                MessageComponentTree.of(requireNotNull(components))
-            }
-
-            "getComponents" -> {
-                requireNotNull(components)
-            }
-
-            "getComponentId" -> {
-                requireNotNull(componentId)
-            }
-
-            "getComponentType" -> {
-                Component.Type.BUTTON
-            }
-
-            "getModalId" -> {
-                requireNotNull(modalId)
-            }
-
-            "getValues" -> {
-                interactionValues
-            }
-
-            "getUserLocale" -> {
-                DiscordLocale.ENGLISH_US
-            }
-
-            "isEphemeral" -> {
-                ephemeral
-            }
-
-            "isAcknowledged" -> {
-                acknowledged
-            }
-
-            "getHook" -> {
-                proxy(method.returnType)
-            }
+            "getChannelIdLong" -> 123L
+            "getMessageIdLong" -> 456L
+            "getComponentTree" -> MessageComponentTree.of(requireNotNull(components))
+            "getComponents" -> requireNotNull(components)
+            "getType" -> MessageType.DEFAULT
+            "getEmbeds" -> emptyList<MessageEmbed>()
+            "getAttachments" -> attachments
+            "getContentRaw" -> ""
+            "isUsingComponentsV2" -> true
+            "isSuppressedEmbeds" -> false
+            "getComponentId" -> requireNotNull(componentId)
+            "getComponentType" -> Component.Type.BUTTON
+            "getModalId" -> requireNotNull(modalId)
+            "getValues" -> interactionValues
+            "getUserLocale" -> DiscordLocale.ENGLISH_US
+            "isEphemeral" -> ephemeral
+            "isAcknowledged" -> acknowledged
+            "getHook" -> proxy(method.returnType)
 
             "retrieveMessageById", "retrieveOriginal" -> {
                 reads += method.name
@@ -228,9 +173,15 @@ internal class MenuListenerTransport(
             "editMessageById" -> {
                 check(acknowledged) { "Webhook edits must follow acknowledgment" }
                 calls += method.name
+                webhookEditCalls++
                 editedMessageIds += args!![0].toString()
                 edits += args[1] as MessageEditData
-                proxy(method.returnType, failure = webhookEditFailure)
+                val editFailure = if (webhookEditFailureCall == null || webhookEditFailureCall == webhookEditCalls) webhookEditFailure else null
+                proxy(
+                    method.returnType,
+                    failure = editFailure,
+                    completion = if (webhookEditCalls == 1) firstWebhookEditCompletion else null,
+                )
             }
 
             "editOriginal" -> {

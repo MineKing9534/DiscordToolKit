@@ -7,7 +7,9 @@ import de.mineking.discord.command.runtime.CommandManager
 import de.mineking.discord.emoji.EmojiManager
 import de.mineking.discord.emoji.EmojiManagerImpl
 import de.mineking.discord.emoji.ResolvedEmojis
+import de.mineking.discord.extensions.components.DisableComponentsPendingRender
 import de.mineking.discord.localization.runtime.TranslationManager
+import de.mineking.discord.menu.PendingRenderPolicy
 import de.mineking.discord.menu.runtime.MenuErrorHandler
 import de.mineking.discord.menu.runtime.MenuListener
 import de.mineking.discord.menu.runtime.MenuRuntime
@@ -68,10 +70,15 @@ class DiscordToolKitBuilder<T>(
 
     fun <R> menus(
         errorHandler: MenuErrorHandler? = null,
+        pendingRenderPolicy: PendingRenderPolicy? = DisableComponentsPendingRender,
         builder: context(DiscordToolKitContext<T>) MenuRuntime.() -> R,
     ): R {
         if (menuRuntime != null) require(errorHandler == null) { "Cannot configure errorHandler for an existing MenuRuntime" }
-        val runtime = menuRuntime ?: MenuRuntime(errorHandler ?: MenuErrorHandler.Default).also { menuRuntime = it }
+        val runtime = menuRuntime ?: MenuRuntime(
+            errorHandler ?: MenuErrorHandler.Default,
+            pendingRenderPolicy,
+        ).also { menuRuntime = it }
+        if (menuRuntime === runtime) runtime.pendingRenderPolicy = pendingRenderPolicy
 
         return with(context) { runtime.builder() }
     }

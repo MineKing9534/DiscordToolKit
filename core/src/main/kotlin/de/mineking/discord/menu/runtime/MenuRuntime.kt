@@ -6,6 +6,7 @@ import de.mineking.discord.menu.Defer
 import de.mineking.discord.menu.Menu
 import de.mineking.discord.menu.MenuEnvironment
 import de.mineking.discord.menu.MenuRenderScope
+import de.mineking.discord.menu.PendingRenderPolicy
 import de.mineking.discord.menu.components.ComponentId
 import de.mineking.discord.menu.internal.ActionOwner
 import de.mineking.discord.menu.internal.ComponentRoute
@@ -59,11 +60,17 @@ sealed interface MenuResult {
     data object Unchanged : MenuResult
 }
 
+internal data class ComponentResponsePlan(val defer: Defer, val pendingPolicy: PendingRenderPolicy?)
+
 /** Owns definitions and shared memory; each interaction reconstructs its own state and reply intents. */
-class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default) {
+class MenuRuntime(
+    val errorHandler: MenuErrorHandler = MenuErrorHandler.Default,
+    var pendingRenderPolicy: PendingRenderPolicy? = null,
+) {
     internal val codec = MenuCodec()
     internal val memory = MenuMemory()
     private val definitions = linkedMapOf<String, Menu<*>>()
+
     internal val globalActions = GlobalActionRegistry(this)
 
     /** Creates and registers a message menu owned by this runtime. IDs are shared with modal menus. */
@@ -71,14 +78,16 @@ class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default)
     fun <I> registerMessageMenu(
         id: String,
         errorHandler: MenuErrorHandler? = null,
+        pendingRenderPolicy: PendingRenderPolicy? = null,
         body: suspend MessageRenderScope<I>.() -> Unit,
-    ): MessageMenu<I> = registerRoot(MessageMenu(this, id, errorHandler, body))
+    ): MessageMenu<I> = registerRoot(MessageMenu(this, id, errorHandler, body, pendingRenderPolicy))
 
     fun registerMessageMenu(
         id: String,
         errorHandler: MenuErrorHandler? = null,
+        pendingRenderPolicy: PendingRenderPolicy? = null,
         body: suspend MessageRenderScope<Unit>.() -> Unit,
-    ): MessageMenu<Unit> = registerRoot(MessageMenu(this, id, errorHandler, body))
+    ): MessageMenu<Unit> = registerRoot(MessageMenu(this, id, errorHandler, body, pendingRenderPolicy))
 
     /** Creates and registers a standalone modal owned by this runtime. IDs are shared with message menus. */
     @JvmName("registerParameterizedModalMenu")
@@ -194,8 +203,25 @@ class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default)
     /** Supply every interactive ID in the owned message, including for global-only messages. */
     fun deferral(componentIds: List<ComponentId>, clickedId: String): Defer {
         val (_, route) = decodeComponentInteraction(componentIds, clickedId)
+        return componentDeferral(route)
+    }
+
+    internal fun componentResponsePlan(componentIds: List<ComponentId>, clickedId: String): ComponentResponsePlan {
+        val (snapshot, route) = decodeComponentInteraction(componentIds, clickedId)
+        return ComponentResponsePlan(componentDeferral(route), initialPendingPolicy(snapshot, route))
+    }
+
+    private fun componentDeferral(route: ComponentRoute): Defer {
         if (route.global) globalActions.resolve(route)
         return route.defer
+    }
+
+    private fun initialPendingPolicy(snapshot: MenuSnapshot, route: ComponentRoute): PendingRenderPolicy? {
+        if (route.defer != Defer.Edit || route.global || route.actionHash == 0) return null
+        val root = rootFor(snapshot.menuId)
+        // Nested policies are only known after evaluating the parent declarations.
+        if (snapshot.menuId != root.id || root !is MessageMenu<*>) return null
+        return root.pendingRenderPolicy(pendingRenderPolicy)
     }
 
     fun deferral(modalId: String): Defer = deferral(modalId, emptyList())
@@ -207,24 +233,27 @@ class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default)
         componentIds: List<ComponentId>,
         clickedId: String,
         context: MenuContext,
-    ): MenuResult = handleStreaming(componentIds, clickedId, context, null)
+    ): MenuResult = handleStreaming(componentIds, clickedId, context, beforeAction = null, deliverSource = null)
 
     /** Delivers the source commit before waiting for structured action children. */
     internal suspend fun handleStreaming(
         componentIds: List<ComponentId>,
         clickedId: String,
         context: MenuContext,
-        deliverSource: (suspend (MenuResult) -> Unit)?,
+        beforeAction: (suspend (Menu<*>) -> Unit)? = null,
+        deliverSource: (suspend (MenuResult) -> Unit)? = null,
     ): MenuResult {
         val (snapshot, route) = decodeComponentInteraction(componentIds, clickedId)
         val parameter = snapshot.arguments[route.index]
         if (route.global) return handleGlobalAction(route, parameter, context, deliverSource)
         if (route.actionHash == 0) return noAction(parameter)
         val root = rootFor(snapshot.menuId)
-        if (snapshot.menuId == root.id && root !is MessageMenu<*>) {
+        val isRoot = snapshot.menuId == root.id
+        if (isRoot && root !is MessageMenu<*>) {
             throw InvalidMenuState("'${snapshot.menuId}' is not a message menu")
         }
         val tx = transaction(root, snapshot, false)
+        if (isRoot) beforeAction?.invoke(root)
         val scope = executeResolved(
             snapshot.menuId,
             tx,
@@ -232,6 +261,7 @@ class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default)
             MenuPhase.Handle,
             LookupTarget.action(route.actionHash),
             modal = false,
+            beforeMenuResolved = if (isRoot) null else beforeAction,
         )
         val menu = tx.menu as MessageMenu<*>
         val action = checkNotNull(
@@ -569,6 +599,7 @@ class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default)
         phase: MenuPhase,
         lookup: LookupTarget?,
         modal: Boolean,
+        beforeMenuResolved: (suspend (Menu<*>) -> Unit)? = null,
     ): MenuRenderScope<*, *> {
         var menu = rootFor(id)
         var inherited: MessageRenderPass? = null
@@ -585,6 +616,7 @@ class MenuRuntime(val errorHandler: MenuErrorHandler = MenuErrorHandler.Default)
         }
         if (modal != (menu is ModalMenu<*>)) throw InvalidMenuState("Menu '$id' has the wrong message/modal kind")
         tx.menu = menu
+        beforeMenuResolved?.invoke(menu)
         return when (menu) {
             is MessageMenu<*> -> runMessageBody(menu, tx, context, phase, MessageRenderPass(lookup, menu, inherited))
             is ModalMenu<*> -> runModalBody(menu, tx, context, phase, ModalRenderPass(lookup, menu, inherited))

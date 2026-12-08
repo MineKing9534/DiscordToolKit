@@ -3,6 +3,7 @@ package de.mineking.discord.menu.runtime
 import de.mineking.discord.await
 import de.mineking.discord.menu.Defer
 import de.mineking.discord.menu.message.RenderedMessage
+import de.mineking.discord.menu.message.retainSourceAttachments
 import net.dv8tion.jda.api.entities.Message
 import net.dv8tion.jda.api.interactions.callbacks.IMessageEditCallback
 import net.dv8tion.jda.api.interactions.callbacks.IModalCallback
@@ -41,7 +42,8 @@ internal class MenuTransport {
                 }
                 callback.replyModal(result.modal).await()
                 result.updateOriginal?.let { update ->
-                    event.hook.editMessageById(checkNotNull(original).idLong, update.toEditData()).await()
+                    val message = checkNotNull(original)
+                    event.hook.editMessageById(message.idLong, update.toEditData().retainSourceAttachments(message)).await()
                 }
             }
 
@@ -78,12 +80,13 @@ internal class MenuTransport {
     private suspend fun edit(event: IReplyCallback, source: Message?, message: RenderedMessage, deferredReply: Defer.Reply?) {
         val original = requireNotNull(source) { "There is no source message to replace" }
         requireBotMessage(original, event.jda.selfUser.idLong)
+        val data = message.toEditData().retainSourceAttachments(original)
         if (deferredReply != null) {
-            event.hook.editMessageById(original.idLong, message.toEditData()).await()
+            event.hook.editMessageById(original.idLong, data).await()
         } else if (event.isAcknowledged) {
-            event.hook.editOriginal(message.toEditData()).await()
+            event.hook.editOriginal(data).await()
         } else {
-            (event as IMessageEditCallback).editMessage(message.toEditData()).await()
+            (event as IMessageEditCallback).editMessage(data).await()
         }
     }
 
