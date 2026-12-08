@@ -62,6 +62,8 @@ style:
     active: false
   MandatoryBracesLoops:
     active: true
+  LoopWithTooManyJumpStatements:
+    maxJumpCount: 5
   MaxLineLength:
     maxLineLength: &maxLineLength 160
     excludeCommentStatements: true

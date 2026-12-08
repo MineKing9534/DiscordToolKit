@@ -8,8 +8,21 @@ abstract class Menu<I> internal constructor(
     val runtime: MenuRuntime,
     val id: String,
     internal val errorHandler: MenuErrorHandler?,
+    pendingRenderPolicy: PendingRenderPolicy? = null,
     internal val nesting: NestedMenu? = null,
 ) {
+    private var pendingRenderPolicyOverride = pendingRenderPolicy
+    private var pendingRenderPolicyOverrideSet = pendingRenderPolicy != null
+
+    /** Overrides the runtime-wide pending-render policy for this menu. Pass null to disable pending rendering. */
+    fun setPendingRenderPolicy(policy: PendingRenderPolicy?) {
+        pendingRenderPolicyOverride = policy
+        pendingRenderPolicyOverrideSet = true
+    }
+
+    internal fun pendingRenderPolicy(global: PendingRenderPolicy?): PendingRenderPolicy? =
+        if (pendingRenderPolicyOverrideSet) pendingRenderPolicyOverride else global
+
     init {
         require(
             if (nesting == null) {

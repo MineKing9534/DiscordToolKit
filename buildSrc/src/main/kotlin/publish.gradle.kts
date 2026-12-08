@@ -3,6 +3,7 @@ import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinJvm
 import com.vanniktech.maven.publish.SourcesJar
 import de.mineking.discord.build.pathArtifactId
+import org.gradle.api.component.AdhocComponentWithVariants
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import java.util.Properties
@@ -39,6 +40,16 @@ mavenPublishing {
     }
     publishToMavenCentral(automaticRelease = false)
     signAllPublications()
+}
+
+// Keep fixtures available to project tests without publishing their artifacts or metadata.
+plugins.withId("java-test-fixtures") {
+    val javaComponent = components.getByName("java") as AdhocComponentWithVariants
+    listOf("testFixturesApiElements", "testFixturesRuntimeElements", "testFixturesSourcesElements").forEach { name ->
+        configurations.findByName(name)?.let { configuration ->
+            javaComponent.withVariantsFromConfiguration(configuration) { skip() }
+        }
+    }
 }
 
 // configureEach also covers Gradle plugin marker publications created later.

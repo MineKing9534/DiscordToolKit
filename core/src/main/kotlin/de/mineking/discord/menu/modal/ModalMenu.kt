@@ -14,4 +14,4 @@ class ModalMenu<I> internal constructor(
     val defer: Defer,
     internal val body: suspend ModalRenderScope<I>.() -> Unit,
     nesting: NestedMenu? = null,
-) : Menu<I>(runtime, id, errorHandler, nesting)
+) : Menu<I>(runtime, id, errorHandler, nesting = nesting)
