@@ -7,6 +7,7 @@ allprojects {
 
     repositories {
         mavenCentral()
+        maven("https://central.sonatype.com/repository/maven-snapshots/")
     }
 
     // Register every workspace path before any consumer can resolve its dependencies.

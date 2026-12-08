@@ -17,14 +17,13 @@ import de.mineking.discord.menu.runtime.duringMenuExecution
 import de.mineking.discord.menu.state.StateTransaction
 import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.components.attribute.ICustomId
-import net.dv8tion.jda.api.components.tree.ComponentTree
 
 /**
- * A consumer of exactly the JDA component type allowed by its parent.
+ * A consumer of exactly the JDA declaration type allowed by its parent.
  * Contravariance lets ComponentScope<MessageTopLevelComponent> accept builders producing ActionRow, for example.
  */
 @MenuDsl
-interface ComponentScope<in C : Component> : DeclarationScope {
+interface ComponentScope<in C> : DeclarationScope {
     /** Adds a native tree without custom IDs; interactive controls must use action-bound builders. */
     fun component(component: C)
 
@@ -33,7 +32,7 @@ interface ComponentScope<in C : Component> : DeclarationScope {
     fun append(node: ComponentNode<C>)
 }
 
-open class ComponentBuilder<C : Component> internal constructor(
+open class ComponentBuilder<C> internal constructor(
     transaction: StateTransaction,
     context: MenuContext,
     phase: MenuPhase,
@@ -60,7 +59,7 @@ open class ComponentBuilder<C : Component> internal constructor(
     @OptIn(InternalDiscordToolKitApi::class)
     final override fun component(component: C) {
         if (phase != MenuPhase.Render) return
-        require(ComponentTree.of(listOf(component)).findAll(ICustomId::class.java).none { it.customId != null }) {
+        require(componentTree(component).filterIsInstance<ICustomId>().none { it.customId != null }) {
             "Interactive components must be bound to an action"
         }
         append(ComponentNode.raw(component, componentContext[ComponentContextKeys.Transformer]))
@@ -105,9 +104,9 @@ internal fun <C : Component> ComponentScope<C>.actionComponent(
 }
 
 @OptIn(InternalDiscordToolKitApi::class)
-internal fun <C : Component> ComponentScope<C>.append(
+internal fun <C> ComponentScope<C>.append(
     children: List<ComponentNode<*>> = emptyList(),
-    build: (List<Component>) -> C,
+    build: (List<Any?>) -> C,
 ) {
     if (phase != MenuPhase.Render) return
     append(
@@ -118,7 +117,7 @@ internal fun <C : Component> ComponentScope<C>.append(
 }
 
 /** Layout factories receive their own typed, already-built children, never an ID iterator. */
-internal fun <C : Component, D : Component> ComponentScope<C>.appendLayout(
+internal fun <C, D> ComponentScope<C>.appendLayout(
     children: List<ComponentNode<D>>,
     build: (List<D>) -> C,
 ) = append(children) { components ->

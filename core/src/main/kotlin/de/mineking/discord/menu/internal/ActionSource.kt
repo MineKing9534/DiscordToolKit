@@ -1,5 +1,6 @@
 package de.mineking.discord.menu.internal
 
+import de.mineking.discord.DiscordColor
 import de.mineking.discord.menu.runtime.InvalidMenuState
 import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.entities.IMentionable
@@ -15,94 +16,96 @@ import net.dv8tion.jda.api.interactions.modals.ModalMapping
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
-internal enum class ActionSource {
-    Unit,
-    Strings,
-    Text,
-    OptionalText,
-    Boolean,
-    Attachments,
-    Users,
-    Roles,
-    Mentionables,
-    Channels,
-    Entities,
-    ;
-
-    fun read(interaction: Interaction?): Any = when (this) {
-        Text, OptionalText, Boolean, Attachments -> throw InvalidMenuState("This action input requires a modal field")
-        Unit -> kotlin.Unit
-        Strings -> {
+internal enum class ActionSource(private val inputType: KType) {
+    Unit(typeOf<kotlin.Unit>()) {
+        override fun read(interaction: Interaction?) = kotlin.Unit
+        override fun readModal(mapping: ModalMapping) = kotlin.Unit
+    },
+    Strings(typeOf<List<String>>()) {
+        override fun read(interaction: Interaction?): List<String> {
             val event = interaction as? StringSelectInteractionEvent
                 ?: throw InvalidMenuState("String select values require a StringSelectInteractionEvent")
-
-            event.values.toList()
+            return event.values.toList()
         }
-        else -> {
-            val event = interaction as? EntitySelectInteractionEvent
-                ?: throw InvalidMenuState("Entity select values require an EntitySelectInteractionEvent")
 
-            val entities = event.values
-                .map { if (it is Member) it.user else it }
+        override fun readModal(mapping: ModalMapping) = mapping.asStringList.toList()
+    },
+    Text(typeOf<String>()) {
+        override fun readModal(mapping: ModalMapping) = mapping.asOptionalString
+    },
+    Boolean(typeOf<kotlin.Boolean>()) {
+        override fun readModal(mapping: ModalMapping) =
+            if (mapping.type == Component.Type.CHECKBOX_GROUP) mapping.asStringList.isNotEmpty() else mapping.asBoolean
+    },
+    Color(typeOf<DiscordColor>()) {
+        override fun readModal(mapping: ModalMapping) = mapping.asColor?.let {
+            DiscordColor(it.rgb and 0xFFFFFF)
+        }
+    },
+    Attachments(typeOf<List<Message.Attachment>>()) {
+        override fun readModal(mapping: ModalMapping) = mapping.asAttachmentList.toList()
+    },
+    Users(typeOf<List<User>>()) {
+        override fun read(interaction: Interaction?) = interaction.readEntities { requireEntity<User>(it) }
+        override fun readModal(mapping: ModalMapping) = mapping.readEntities { requireEntity<User>(it) }
+    },
+    Roles(typeOf<List<Role>>()) {
+        override fun read(interaction: Interaction?) = interaction.readEntities { requireEntity<Role>(it) }
+        override fun readModal(mapping: ModalMapping) = mapping.readEntities { requireEntity<Role>(it) }
+    },
+    Mentionables(typeOf<List<IMentionable>>()) {
+        override fun read(interaction: Interaction?) = interaction.readEntities {
+            requireMentionable(it, "Expected a user or role in mentionable select values")
+        }
 
-            when (this) {
-                Users -> entities.map { requireEntity<User>(it) }
-                Roles -> entities.map { requireEntity<Role>(it) }
-                Channels -> entities.map { requireEntity<GuildChannelUnion>(it) }
-                Mentionables -> entities.onEach {
-                    if (it !is User && it !is Role) {
-                        throw InvalidMenuState("Expected a user or role in mentionable select values")
-                    }
-                }
-                else -> entities.map { requireEntity<IMentionable>(it) }
-            }
+        override fun readModal(mapping: ModalMapping) = mapping.readEntities {
+            requireMentionable(it, "Expected a user or role")
         }
-    }
+    },
+    Channels(typeOf<List<GuildChannelUnion>>()) {
+        override fun read(interaction: Interaction?) = interaction.readEntities { requireEntity<GuildChannelUnion>(it) }
+        override fun readModal(mapping: ModalMapping) = mapping.readEntities { requireEntity<GuildChannelUnion>(it) }
+    },
+    Entities(typeOf<List<IMentionable>>()) {
+        override fun read(interaction: Interaction?) = interaction.readEntities { requireEntity<IMentionable>(it) }
+        override fun readModal(mapping: ModalMapping) = mapping.readEntities { requireEntity<IMentionable>(it) }
+    },
+    ;
 
-    fun readModal(mapping: ModalMapping): Any? = when (this) {
-        Unit -> kotlin.Unit
-        Text -> mapping.asString
-        OptionalText -> mapping.asOptionalString
-        Boolean -> {
-            if (mapping.type == Component.Type.CHECKBOX_GROUP) {
-                mapping.asStringList.isNotEmpty()
-            } else {
-                mapping.asBoolean
-            }
-        }
-        Attachments -> mapping.asAttachmentList.toList()
-        Strings -> mapping.asStringList.toList()
-        else -> {
-            val mentions = mapping.asMentions
-            val resolved = (mentions.users + mentions.members.map { it.user } + mentions.roles + mentions.channels).associateBy { it.idLong }
-            val values = mapping.asLongList.map { resolved[it] ?: throw InvalidMenuState("Unresolved modal entity") }
-            when (this) {
-                Users -> values.map { requireEntity<User>(it) }
-                Roles -> values.map { requireEntity<Role>(it) }
-                Channels -> values.map { requireEntity<GuildChannelUnion>(it) }
-                Mentionables -> values.onEach {
-                    if (it !is User && it !is Role) throw InvalidMenuState("Expected a user or role")
-                }
-                else -> values.map { requireEntity<IMentionable>(it) }
-            }
-        }
-    }
+    open fun read(interaction: Interaction?): Any = throw InvalidMenuState("This action input requires a modal field")
+    abstract fun readModal(mapping: ModalMapping): Any?
 
     companion object {
-        fun forType(type: KType): List<ActionSource> = when (type) {
-            typeOf<kotlin.Unit>() -> listOf(Unit)
-            typeOf<String>() -> listOf(Text)
-            typeOf<String?>() -> listOf(OptionalText)
-            typeOf<kotlin.Boolean>() -> listOf(Boolean)
-            typeOf<List<Message.Attachment>>() -> listOf(Attachments)
-            typeOf<List<String>>() -> listOf(Strings)
-            typeOf<List<User>>() -> listOf(Users)
-            typeOf<List<Role>>() -> listOf(Roles)
-            typeOf<List<GuildChannelUnion>>() -> listOf(Channels)
-            typeOf<List<IMentionable>>() -> listOf(Mentionables, Entities)
-            else -> emptyList()
+        fun forType(type: KType): List<ActionSource> = entries.filter {
+            // Ignore only top-level nullability; nullable list elements remain a distinct type.
+            it.inputType.classifier == type.classifier && it.inputType.arguments == type.arguments
         }
     }
+}
+
+private fun <T> Interaction?.readEntities(convert: (Any) -> T): List<T> {
+    val event = this as? EntitySelectInteractionEvent
+        ?: throw InvalidMenuState("Entity select values require an EntitySelectInteractionEvent")
+    return event.values.map { convert(if (it is Member) it.user else it) }
+}
+
+private fun <T> ModalMapping.readEntities(convert: (Any) -> T): List<T> {
+    val mentions = asMentions
+    val resolved = buildList {
+        addAll(mentions.users)
+        mentions.members.mapTo(this) { it.user }
+        addAll(mentions.roles)
+        addAll(mentions.channels)
+    }
+        .associateBy { it.idLong }
+    val values = asLongList.map { resolved[it] ?: throw InvalidMenuState("Unresolved modal entity") }
+    return values.map(convert)
+}
+
+private fun requireMentionable(value: Any, message: String): IMentionable = when (value) {
+    is User -> value
+    is Role -> value
+    else -> throw InvalidMenuState(message)
 }
 
 private inline fun <reified T> requireEntity(value: Any): T = value as? T

@@ -2,7 +2,6 @@ package de.mineking.discord.menu.components
 
 import de.mineking.discord.InternalDiscordToolKitApi
 import de.mineking.discord.menu.runtime.ActionExecution
-import net.dv8tion.jda.api.components.Component
 
 /**
  * Runs [content] now, returning its result and a function that inserts its captured components later.
@@ -15,7 +14,7 @@ import net.dv8tion.jda.api.components.Component
  */
 @OptIn(InternalDiscordToolKitApi::class)
 @Suppress("UNCHECKED_CAST")
-suspend fun <C : Component, S : ComponentScope<C>, R> S.captureComponents(
+suspend fun <C, S : ComponentScope<C>, R> S.captureComponents(
     content: suspend S.() -> R,
 ): Pair<R, ComponentScope<C>.() -> Unit> {
     val source = this as? ComponentBuilder<C>
