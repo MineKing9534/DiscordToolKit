@@ -29,7 +29,9 @@ suspend fun <R> ComponentScope<Container>.container(
 ): R {
     val (children, result) = collectMessage(content)
     appendLayout(children.nodes) {
-        Container.of(it).withAccentColor(accentColor).withSpoiler(spoiler)
+        Container.of(it)
+            .withAccentColor(accentColor)
+            .withSpoiler(spoiler)
     }
     return result
 }
@@ -41,6 +43,7 @@ suspend fun <R> ComponentScope<Section>.section(
 ): R {
     val (accessoryScope, _) = collectMessage(accessory)
     val (contentScope, result) = collectMessage(content)
+
     val contentCount = contentScope.nodes.size
     append(contentScope.nodes + accessoryScope.nodes) { children ->
         require(accessoryScope.nodes.size == 1) { "A section requires exactly one accessory" }
@@ -50,5 +53,9 @@ suspend fun <R> ComponentScope<Section>.section(
     return result
 }
 
-fun ComponentScope<Separator>.separator(spacing: Separator.Spacing = Separator.Spacing.SMALL, invisible: Boolean = false) =
+fun ComponentScope<Separator>.separator(
+    spacing: Separator.Spacing = Separator.Spacing.SMALL,
+    invisible: Boolean = false,
+) {
     component(Separator.create(!invisible, spacing))
+}
