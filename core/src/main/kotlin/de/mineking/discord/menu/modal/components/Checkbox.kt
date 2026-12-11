@@ -110,7 +110,7 @@ suspend fun ComponentScope<RadioGroup>.optionalRadioGroup(
     action: Action<ModalInteractionEvent, String?>,
     required: Boolean = false,
     content: suspend GroupOptionScope.() -> Unit,
-) = actionRadioGroup(action.component(ActionSource.OptionalText), required, content)
+) = actionRadioGroup(action.component(ActionSource.Text), required, content)
 
 private suspend fun ComponentScope<RadioGroup>.actionRadioGroup(
     action: ComponentAction,

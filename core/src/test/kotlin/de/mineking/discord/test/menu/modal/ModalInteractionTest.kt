@@ -2,13 +2,12 @@ package de.mineking.discord.test.menu.modal
 
 import de.mineking.discord.menu.action
 import de.mineking.discord.menu.components.stringSelect
-import de.mineking.discord.menu.components.text
-import de.mineking.discord.menu.components.value
-import de.mineking.discord.menu.key
 import de.mineking.discord.menu.modal.components.label
+import de.mineking.discord.menu.modal.components.optionalTextInput
 import de.mineking.discord.menu.modal.components.textInput
 import de.mineking.discord.menu.modal.modalValue
 import de.mineking.discord.menu.renderOnly
+import de.mineking.discord.menu.runtime.InvalidMenuState
 import de.mineking.discord.menu.runtime.MenuExecutionException
 import de.mineking.discord.menu.runtime.MenuPhase
 import de.mineking.discord.menu.runtime.MenuResult
@@ -32,6 +31,41 @@ import kotlin.time.Duration.Companion.milliseconds
 class ModalInteractionTest {
 
     private data class ModalAndErrorInput(val target: Int, val unused: Any = Any())
+
+    @Test
+    fun `empty optional input reaches nullable action`() = runTest {
+        val submitted = mutableListOf<String?>()
+        val runtime = MenuRuntime()
+        val form = runtime.registerModalMenu("nullable-input") {
+            title("Form")
+            val value = modalValue<String?>("value", default = "default")
+            label("Value") { optionalTextInput(value.bind()) }
+            onSubmit { submitted += value.value() }
+        }
+        val rendered = runtime.create(form, testMenuContext())
+        val id = rendered.componentTree.findAll(ICustomId::class.java).single().customId!!
+        runtime.handleModal(rendered.id, testMenuContext(rendered.modalEvent(mapOf(id to ""))))
+        assertEquals(listOf<String?>(null), submitted)
+    }
+
+    @Test
+    fun `empty required input fails before invoking action or submit handler`() = runTest {
+        var invoked = false
+        val runtime = MenuRuntime()
+        val form = runtime.registerModalMenu("required-input") {
+            title("Form")
+            val input = action<ModalInteractionEvent, String>("input") { invoked = true }
+            label("Value") { textInput(input) }
+            onSubmit { invoked = true }
+        }
+        val rendered = runtime.create(form, testMenuContext())
+        val id = rendered.componentTree.findAll(ICustomId::class.java).single().customId!!
+        val error = assertFailsWith<MenuExecutionException> {
+            runtime.handleModal(rendered.id, testMenuContext(rendered.modalEvent(mapOf(id to ""))))
+        }
+        assertIs<InvalidMenuState>(error.cause)
+        assertEquals(false, invoked)
+    }
 
     @Test
     fun `complete modal payload accepts an omitted middle empty carrier`() = runTest {

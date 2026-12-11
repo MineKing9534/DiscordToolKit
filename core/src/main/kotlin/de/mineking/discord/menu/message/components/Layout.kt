@@ -1,5 +1,6 @@
 package de.mineking.discord.menu.message.components
 
+import de.mineking.discord.DiscordColor
 import de.mineking.discord.menu.components.ComponentScope
 import de.mineking.discord.menu.components.append
 import de.mineking.discord.menu.components.appendLayout
@@ -23,13 +24,15 @@ suspend fun <R> ComponentScope<ActionRow>.actionRow(
 
 /** Adds a container and returns the content block's result. */
 suspend fun <R> ComponentScope<Container>.container(
-    accentColor: Int? = null,
+    accentColor: DiscordColor? = null,
     spoiler: Boolean = false,
     content: suspend MessageComponentScope<ContainerChildComponent>.() -> R,
 ): R {
     val (children, result) = collectMessage(content)
     appendLayout(children.nodes) {
-        Container.of(it).withAccentColor(accentColor).withSpoiler(spoiler)
+        Container.of(it)
+            .withAccentColor(accentColor?.rgb)
+            .withSpoiler(spoiler)
     }
     return result
 }
