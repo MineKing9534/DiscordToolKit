@@ -297,6 +297,25 @@ Only declaration scopes have initializer helpers: `memory(key) { ... }` initiali
 
 For example, `CacheKey<Entity>(CacheScope.Transaction)` shares a lookup across parent/child reconstruction. All scopes remain transaction-local: a new transaction starts a new cache. Creating a fresh key creates a separate entry.
 
+`lazy(default) { provider() }` creates a `DeferredValue<T>` whose suspending `await()` evaluates the provider only when needed. During handler reconstruction in `MenuPhase.Handle`, `await()` returns `default` without starting the provider; inside an action callback it evaluates or joins the provider. Concurrent eligible awaits share an attempt, and both successful values and failures are reused on later awaits. To share the wrapper—and therefore its successful result—between the action and final render in the same transaction, cache it with a stable key:
+
+```kotlin
+import de.mineking.discord.menu.DeferredValue
+import de.mineking.discord.menu.lazy
+import de.mineking.discord.menu.state.CacheKey
+
+private val lookupKey = CacheKey<DeferredValue<Entity?>>()
+
+// Inside a menu body, outside renderOnly:
+val lookup = cache(lookupKey) { lazy(null) { findEntity() } }
+val showEntity = action("show-entity") {
+    val entity = lookup.await()
+    // Use entity in the action.
+}
+```
+
+A later render in that same transaction can await `lookup` and reuse its result. The cache key must have the same menu/key-path scope in both passes. A new interaction starts a new transaction and therefore a new cached wrapper. `DeferredValue` is bound to that transaction: await it only from an active declaration or action body, and do not retain it for use in later interactions.
+
 The entity example initializes its cached value inside `renderOnly`, so it is **not available to action callbacks during handling**. If an action needs it, call `cache(entityKey) { ... }` outside `renderOnly`, before declaring the action, then read `cache[entityKey]` in the callback at the same key path. Use `cache[entityKey] = value` to replace it or `cache.remove(entityKey)` to make the next declaration-time initializer recompute it. Invalidate or replace it when its dependencies change; the key does not automatically include an entity ID or other input.
 
 **`memory`** uses a stable `MemoryKey<T>` with a sharing scope:
