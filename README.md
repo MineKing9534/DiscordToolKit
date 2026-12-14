@@ -4,22 +4,34 @@ A Kotlin/JVM toolkit for building Discord bots with [JDA](https://github.com/dis
 
 ## Contents
 
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Your first command](#your-first-command)
-- [Command options](#command-options)
-- [Menus, state, and interactive components](#menus-state-and-interactive-components)
-  - [Persistent state and size limits](#persistent-state-and-size-limits)
-  - [Memory and remember](#memory-and-remember)
-  - [Menu lifecycle and renderOnly](#menu-lifecycle-and-renderonly)
-  - [Implicit state keys](#implicit-state-keys)
-  - [State references](#state-references)
-  - [Parameterized actions](#parameterized-actions)
-- [Submenus](#submenus)
-- [Localization](#localization)
-- [Project layout](#project-layout)
-- [Building and checking](#building-and-checking)
+<!-- TOC -->
+* [DiscordToolKit](#discordtoolkit)
+    * [Contents](#contents)
+    * [Features](#features)
+    * [Installation](#installation)
+        * [Gradle plugin setup](#gradle-plugin-setup)
+        * [Library dependencies only](#library-dependencies-only)
+    * [Your first command](#your-first-command)
+    * [Command options](#command-options)
+    * [Menus, state, and interactive components](#menus-state-and-interactive-components)
+        * [Persistent state and size limits](#persistent-state-and-size-limits)
+        * [Memory and transaction cache](#memory-and-transaction-cache)
+        * [Menu lifecycle and `renderOnly`](#menu-lifecycle-and-renderonly)
+        * [Deferred component placement](#deferred-component-placement)
+        * [Component presentation and IDs](#component-presentation-and-ids)
+        * [Implicit state keys](#implicit-state-keys)
+        * [State references](#state-references)
+        * [Parameterized actions](#parameterized-actions)
+        * [Selects and modal input](#selects-and-modal-input)
+    * [Submenus](#submenus)
+    * [Localization](#localization)
+        * [1. Enable localization](#1-enable-localization)
+        * [2. Declare a bundle](#2-declare-a-bundle)
+        * [3. Add translation catalogs](#3-add-translation-catalogs)
+        * [4. Bind and use translations](#4-bind-and-use-translations)
+        * [Custom catalog sources](#custom-catalog-sources)
+        * [Custom sources at build time](#custom-sources-at-build-time)
+<!-- TOC -->
 
 ## Features
 
@@ -31,65 +43,28 @@ A Kotlin/JVM toolkit for building Discord bots with [JDA](https://github.com/dis
 - Application emoji registration and Markdown helpers.
 - Coroutine-based interaction handling.
 
-## Requirements
-
-The current source tree targets:
-
-| Component | Version |
-| --- | --- |
-| JVM toolchain | Java 21 |
-| Kotlin | 2.4.21 |
-| JDA | 6.5.0 |
-| Gradle wrapper | 9.6.0 |
-
-See [`gradle/libs.versions.toml`](gradle/libs.versions.toml) for dependency versions.
-
-To run a bot, create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications), then install it in a test server with the `bot` and `applications.commands` scopes and the permissions your features need.
-
-> [!WARNING]
-> Keep your bot token private. Supply it through an environment variable or a secret manager; never commit it to source control.
-
 ## Installation
 
-The library group is `dev.mineking.discord.toolkit`. This checkout uses version `2.0.0-SNAPSHOT`; that version string alone does **not** mean a snapshot is available from Maven Central. Use a version available in your configured repository, or build and publish locally from source.
+All published modules use the group `dev.mineking.discord.toolkit`. Use a released version in normal projects, or publish this checkout locally.
 
-For a consuming project's `build.gradle.kts`:
+### Gradle plugin setup
+
+For a project that wants the installer, toolkit conventions, state-reference lowering, or localization generation, apply the Gradle plugin:
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "<kotlin-version>"
+    id("dev.mineking.discord.toolkit") version "<toolkit-version>"
 }
 
 repositories {
     mavenCentral()
 }
 
-val toolkitVersion = "<available-toolkit-version>"
-
-dependencies {
-    implementation("dev.mineking.discord.toolkit:extensions:$toolkitVersion")
-    implementation("net.dv8tion:JDA:6.5.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-}
-
 kotlin {
     jvmToolchain(21)
 }
-```
 
-`extensions` exposes `core` and supplies the installer used below. JDA is a compile-only dependency of the toolkit, so your application must add it explicitly. For lower-level APIs without the installer, depend on `core` instead.
-
-### Optional Gradle plugin
-
-The plugin ID matches the publishing group: `dev.mineking.discord.toolkit`. Resolve its matching version through your plugin repositories before adding it to `plugins`:
-
-```kotlin
-id("dev.mineking.discord.toolkit") version "<available-toolkit-version>"
-```
-
-Configure only the capabilities you need:
-
-```kotlin
 discordToolKit {
     core {
         stateReferences = true
@@ -100,14 +75,58 @@ discordToolKit {
         resources { directory = layout.projectDirectory.dir("localization") }
     }
 }
+
+dependencies {
+    implementation("net.dv8tion:JDA:<jda-version>")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:<coroutines-version>")
+}
 ```
 
-- `core { ... }` adds the core library; `stateReferences = true` enables compiler support for state references such as `count.ref`.
-- `extensions()` adds the extensions library.
-- `localization { ... }` enables KSP, localization dependencies, and catalog validation. The default YAML loader reads the project's `localization/` directory, and required locales default to English (US). Resource packaging is enabled independently by the explicit `resources` block.
+The plugin is optional. Configure only the capabilities you need:
+
+- `core { ... }` adds `core`; `stateReferences = true` enables compiler support for state references such as `count.ref`.
+- `extensions()` adds `extensions`, which depends on `core` and includes the installer.
+- `localization { ... }` adds the localization runtime and KSP processor, enables catalog validation, and generates typed bundle accessors.
+
+The plugin's `plugins` block also supplies the correct toolkit version to its generated dependencies. JDA and coroutines remain explicit application dependencies; JDA is compile-only in the toolkit and is not supplied at runtime for consuming projects.
 
 > [!NOTE]
-> Compiler support and localization setup are opt-in; applying the plugin alone does not enable them.
+> Applying the plugin alone does not enable compiler support or localization. Enable those sections explicitly. The resources block is independent from localization itself and controls catalog packaging.
+
+### Library dependencies only
+
+Without the Gradle plugin, choose the modules you use directly:
+
+| Module | Coordinate | Use it for |
+| --- | --- | --- |
+| `core` | `dev.mineking.discord.toolkit:core:<version>` | Commands, menus, state, and lower-level APIs without extensions or localization |
+| `extensions` | `dev.mineking.discord.toolkit:extensions:<version>` | Reusable UI helpers and `installDiscordToolKit`; also depends on `core` |
+| `localization` | `dev.mineking.discord.toolkit:localization:<version>` | Localization runtime APIs; processor setup is separate |
+| `localization-processor` | `dev.mineking.discord.toolkit:localization-processor:<version>` | KSP generation for typed localization bundles |
+
+```kotlin
+plugins {
+    kotlin("jvm") version "<kotlin-version>"
+}
+
+repositories {
+    mavenCentral()
+}
+
+val toolkitVersion = "<toolkit-version>"
+
+dependencies {
+    implementation("dev.mineking.discord.toolkit:extensions:$toolkitVersion")
+    implementation("net.dv8tion:JDA:<jda-version>")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:<coroutines-version>")
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+```
+
+Use matching toolkit versions for every module. To use this source checkout from another project, run `./gradlew publishAllToMavenLocal` and add `mavenLocal()` to that project's repositories. Maven Central availability and Gradle Plugin Portal availability are separate: a library release does not imply that a matching plugin marker has also been published.
 
 ## Your first command
 
@@ -829,47 +848,3 @@ All loaders use the same declarative `loader` block; no live loader instance is 
 > Files declared in `loader.inputs` are both tracked by Gradle and exposed to the factory as `context.inputs: List<Path>`—no duplicate path options are needed. For the single-file example above, read `context.inputs.single()` inside `create(context)` and pass that path to your loader. Provider-backed task outputs retain their producer dependencies.
 
 `context.inputs` is an immutable snapshot of sorted absolute paths, separate from `context.directory`; input directories are passed as directory paths, not expanded into their files. It is empty when no additional inputs are declared. Use `context.options` for non-file settings such as `variant`, and `context.directory` for the conventional catalog root.
-
-### Operational considerations
-
-- Keep serialized menu state and captured action arguments small; use IDs and external storage for larger data, as described in [Persistent state and size limits](#persistent-state-and-size-limits).
-- Application emoji initialization reconciles registered emoji bases and can delete application emojis outside those bases. Review the registered set before enabling it on an existing bot.
-
-## Project layout
-
-| Path | Purpose |
-| --- | --- |
-| [`core/`](core/) | Commands, menus, interaction handling, emojis, and Markdown utilities. |
-| [`extensions/`](extensions/) | Toolkit installer, UI helpers, and localization integration. |
-| [`localization/`](localization/) | Translation runtime and YAML catalog support. |
-| [`localization/processor/`](localization/processor/) | KSP processor for localization bundles. |
-| [`compiler-plugin/`](compiler-plugin/) | Kotlin compiler support for state references. |
-| [`gradle-plugin/`](gradle-plugin/) | Optional Gradle integration, built as a main-build subproject. |
-| [`test/`](test/) | Independent consumer build with integration tests and example bot code. |
-| [`buildSrc/`](buildSrc/) | Shared build, testing, and publishing conventions. |
-
-## Building and checking
-
-Run both builds from the repository root:
-
-```sh
-./gradlew check
-./gradlew -p test check
-```
-
-The first command checks the libraries and plugins, including their module-local tests in `src/test`. The second checks the external consumer build, which resolves the toolkit plugin and libraries from the main build through composite-build substitution; publishing to Maven Local is not required.
-
-Run an individual module's tests with, for example:
-
-```sh
-./gradlew :core:test
-./gradlew :localization:processor:test
-```
-
-Shared interaction doubles and consumer-compilation helpers live in `core/src/testFixtures`. Localization bundles, generated bindings, and catalogs live in `localization/processor/src/testFixtures` and are shared with the localization runtime tests. Consume these through Gradle's `testFixtures(...)` dependencies rather than copying helpers or adding another module's test sources to a source set.
-
-To run an individual consumer test:
-
-```sh
-./gradlew -p test test --tests 'de.mineking.discord.test.gradle.ToolkitCompilerPluginTest'
-```
