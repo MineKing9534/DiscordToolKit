@@ -2,8 +2,8 @@ package de.mineking.discord.test.menu.components
 
 import de.mineking.discord.menu.Action
 import de.mineking.discord.menu.action
-import de.mineking.discord.menu.components.disabledIf
 import de.mineking.discord.menu.components.captureComponents
+import de.mineking.discord.menu.components.disabledIf
 import de.mineking.discord.menu.components.text
 import de.mineking.discord.menu.message.components.actionRow
 import de.mineking.discord.menu.message.components.button
