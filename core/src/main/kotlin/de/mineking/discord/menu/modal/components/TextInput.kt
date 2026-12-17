@@ -27,7 +27,7 @@ fun ComponentScope<TextInput>.optionalTextInput(
     maxLength: Int? = null,
     placeholder: String? = null,
     required: Boolean = false,
-) = actionTextInput(action.component(ActionSource.OptionalText), value, style, required, minLength, maxLength, placeholder)
+) = actionTextInput(action.component(ActionSource.Text), value, style, required, minLength, maxLength, placeholder)
 
 private fun ComponentScope<TextInput>.actionTextInput(
     action: ComponentAction,

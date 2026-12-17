@@ -2,13 +2,13 @@ package de.mineking.discord.menu.components
 
 import de.mineking.discord.InternalDiscordToolKitApi
 import de.mineking.discord.menu.Action
+import de.mineking.discord.menu.DeclarationScope
 import de.mineking.discord.menu.MenuDsl
 import de.mineking.discord.menu.execution
 import de.mineking.discord.menu.internal.ActionSource
 import de.mineking.discord.menu.internal.ComponentAction
 import de.mineking.discord.menu.modal.ModalRenderPass
 import de.mineking.discord.menu.runtime.MenuPhase
-import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.components.selections.EntitySelectMenu
 import net.dv8tion.jda.api.components.selections.EntitySelectMenu.SelectTarget
 import net.dv8tion.jda.api.components.selections.SelectMenu
@@ -22,7 +22,7 @@ import net.dv8tion.jda.api.entities.channel.unions.GuildChannelUnion
 import net.dv8tion.jda.api.entities.emoji.Emoji
 import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent
 
-interface SelectComponentScope<in C : Component, out SE : GenericInteractionCreateEvent, out EE : GenericInteractionCreateEvent> : ComponentScope<C>
+interface SelectComponentScope<in C, out SE : GenericInteractionCreateEvent, out EE : GenericInteractionCreateEvent> : ComponentScope<C>
 typealias StringSelectComponentScope<E> = SelectComponentScope<StringSelectMenu, E, *>
 typealias EntitySelectComponentScope<E> = SelectComponentScope<EntitySelectMenu, *, E>
 
@@ -48,7 +48,7 @@ private suspend fun ComponentScope<StringSelectMenu>.stringSelectComponent(
     val modal = execution().pass is ModalRenderPass
     if (modal && phase != MenuPhase.Render) return
 
-    val scope = StringSelectScope()
+    val scope = StringSelectScope(this)
     content(scope)
     val options = scope.build()
 
@@ -170,7 +170,7 @@ fun <E : GenericInteractionCreateEvent> EntitySelectComponentScope<E>.channelSel
 
 /** Ordered options for a message select or a modal select field. */
 @MenuDsl
-class StringSelectScope internal constructor() {
+class StringSelectScope internal constructor(parent: DeclarationScope) : DeclarationScope by parent {
     private val options = mutableListOf<SelectOption>()
 
     /** Adds an option with an explicit submitted value and display label. */

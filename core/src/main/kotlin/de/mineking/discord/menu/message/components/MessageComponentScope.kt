@@ -7,16 +7,15 @@ import de.mineking.discord.menu.components.ComponentBuilder
 import de.mineking.discord.menu.components.SelectComponentScope
 import de.mineking.discord.menu.components.collectContent
 import de.mineking.discord.menu.execution
-import net.dv8tion.jda.api.components.Component
 import net.dv8tion.jda.api.events.interaction.component.EntitySelectInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent
 
 /** Preserves message-menu kind as well as the native JDA nesting restrictions. */
 @MenuDsl
-interface MessageComponentScope<in C : Component> : SelectComponentScope<C, StringSelectInteractionEvent, EntitySelectInteractionEvent>
+interface MessageComponentScope<in C> : SelectComponentScope<C, StringSelectInteractionEvent, EntitySelectInteractionEvent>
 
 @OptIn(InternalDiscordToolKitApi::class)
-internal suspend fun <C : Component, R> DeclarationScope.collectMessage(
+internal suspend fun <C, R> DeclarationScope.collectMessage(
     content: suspend MessageComponentScope<C>.() -> R,
 ): Pair<ComponentBuilder<C>, R> {
     val scope = execution()

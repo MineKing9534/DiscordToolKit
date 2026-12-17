@@ -6,6 +6,7 @@ import de.mineking.discord.menu.ActionDefinition
 import de.mineking.discord.menu.ActionEnvironment
 import de.mineking.discord.menu.ActionScope
 import de.mineking.discord.menu.Defer
+import de.mineking.discord.menu.runtime.InvalidMenuState
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent
@@ -220,6 +221,9 @@ private fun createDefinition(plan: ActionPlan, source: ActionSource): ActionDefi
     definition.prepareModal = { payload, mapping ->
         val captures = decodeCaptures(key, plan.captures, payload)
         val input = source.readModal(mapping)
+        if (input == null && !plan.input.type.isMarkedNullable) {
+            throw InvalidMenuState("Action '$key' requires a non-null input")
+        }
         val invoke: suspend ActionScope<*>.() -> Unit = { plan.invoke(this, captures, input) }
         invoke
     }

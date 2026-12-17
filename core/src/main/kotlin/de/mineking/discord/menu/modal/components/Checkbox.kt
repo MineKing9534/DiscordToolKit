@@ -2,6 +2,7 @@ package de.mineking.discord.menu.modal.components
 
 import de.mineking.discord.InternalDiscordToolKitApi
 import de.mineking.discord.menu.Action
+import de.mineking.discord.menu.DeclarationScope
 import de.mineking.discord.menu.MenuDsl
 import de.mineking.discord.menu.components.ComponentScope
 import de.mineking.discord.menu.components.actionComponent
@@ -18,7 +19,7 @@ import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent
 
 /** Ordered options shared by modal checkbox and radio groups. */
 @MenuDsl
-class GroupOptionScope internal constructor() {
+class GroupOptionScope internal constructor(parent: DeclarationScope) : DeclarationScope by parent {
     private data class Option(
         val label: String,
         val value: String,
@@ -69,8 +70,10 @@ private suspend fun ComponentScope<CheckboxGroup>.actionCheckboxGroup(
     content: suspend GroupOptionScope.() -> Unit,
 ) {
     if (phase != MenuPhase.Render) return
-    val scope = GroupOptionScope()
+
+    val scope = GroupOptionScope(this)
     content(scope)
+
     appendCheckboxGroup(action, scope.buildCheckboxOptions(), range, required)
 }
 
@@ -91,6 +94,7 @@ private fun ComponentScope<CheckboxGroup>.appendCheckboxGroup(
 ) {
     if (phase != MenuPhase.Render) return
     val resolved = range.resolveCountRange(if (required) 1 else 0, minOf(options.size, CheckboxGroup.OPTIONS_MAX_AMOUNT))
+
     actionComponent(action) { id, uniqueId ->
         CheckboxGroup.create(id)
             .setUniqueId(uniqueId)
@@ -110,7 +114,7 @@ suspend fun ComponentScope<RadioGroup>.optionalRadioGroup(
     action: Action<ModalInteractionEvent, String?>,
     required: Boolean = false,
     content: suspend GroupOptionScope.() -> Unit,
-) = actionRadioGroup(action.component(ActionSource.OptionalText), required, content)
+) = actionRadioGroup(action.component(ActionSource.Text), required, content)
 
 private suspend fun ComponentScope<RadioGroup>.actionRadioGroup(
     action: ComponentAction,
@@ -118,9 +122,11 @@ private suspend fun ComponentScope<RadioGroup>.actionRadioGroup(
     content: suspend GroupOptionScope.() -> Unit,
 ) {
     if (phase != MenuPhase.Render) return
-    val scope = GroupOptionScope()
+
+    val scope = GroupOptionScope(this)
     content(scope)
     val options = scope.buildRadioOptions()
+
     actionComponent(action) { id, uniqueId ->
         RadioGroup.create(id)
             .setUniqueId(uniqueId)
